@@ -20,5 +20,11 @@ export type LiveState = { running: boolean; decks: Deck[] };
 export type SetItem = { path: string; title: string; artist: string; note: string };
 /** `seconds` is how long you usually play each song. */
 export type DjSet = { id: string; name: string; created: number; seconds: number; items: SetItem[] };
-/** What Claude is doing, or last did, for one set. */
+export type AiModel = { id: string; name: string; price: [number, number] | null };
+/** The AI service connected for planning sets, and the ones to choose from. */
+export type AiState = {
+  connected: { provider: string; name: string; model: string } | null;
+  providers: { id: string; name: string; starts: string[]; keys: string | null }[];
+};
+/** What the AI is doing, or last did, for one set. */
 export type Draft = { since: number | null; message: string; error: string };

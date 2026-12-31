@@ -1,6 +1,6 @@
-"""Ask Claude to plan or change a set, choosing only from your own library.
+"""Ask an AI to plan or change a set, choosing only from your own library.
 
-Claude sees one line of text per song (never the audio) and answers with song numbers, which are checked here.
+It sees one line of text per song (never the audio) and answers with song numbers, which are checked here.
 """
 import json
 from contextlib import contextmanager
@@ -111,26 +111,37 @@ def catalogue(rows, crates, current):
     return songs, "\n".join(lines)
 
 
-def _ask(request, key):
-    """The finished message from Claude. Streamed, so a long answer can't time out."""
-    with plain_errors(), client(key).beta.messages.stream(
+def _ask_claude(link, system, library, message):
+    """(answer, dollars, None) from Claude. Streamed, so a long answer can't time out."""
+    with plain_errors(), client(link["key"]).beta.messages.stream(
         model=MODEL, max_tokens=64000,
-        system=[{"type": "text", "text": SYSTEM},
-                {"type": "text", "text": request["library"], "cache_control": {"type": "ephemeral"}}],
-        messages=[{"role": "user", "content": request["message"]}],
+        system=[{"type": "text", "text": system},
+                {"type": "text", "text": library, "cache_control": {"type": "ephemeral"}}],
+        messages=[{"role": "user", "content": message}],
         output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
         betas=["server-side-fallback-2026-07-01"], fallbacks="default",
     ) as stream:
-        return stream.get_final_message()
+        reply = stream.get_final_message()
+    if reply.stop_reason == "refusal":
+        raise ValueError("Claude declined that request. Try wording it differently.")
+    if reply.stop_reason != "end_turn":
+        raise ValueError("Claude’s answer came back incomplete. Try again, or ask for a shorter set.")
+    u = reply.usage
+    cost = (u.input_tokens * PRICE["input"] + (u.cache_creation_input_tokens or 0) * PRICE["write"]
+            + (u.cache_read_input_tokens or 0) * PRICE["read"] + u.output_tokens * PRICE["output"]) / 1e6
+    return json.loads([b.text for b in reply.content if b.type == "text"][-1]), cost, None
 
 
-def draft(prompt, seconds, items, rows, crates, key):
-    """{"name", "items", "summary", "cost", "dropped"} for what you asked, starting from `items` if there are any."""
+def draft(prompt, seconds, items, rows, crates, link):
+    """{"name", "items", "summary", "cost", "tokens", "dropped"} for what you asked, starting from `items` if any.
+
+    `link` is the connected service from ai.load(). `cost` and `tokens` are None when the service doesn't say."""
+    from . import ai
     prompt = prompt.strip()[:4000]
     if not prompt:
         raise ValueError("Say what kind of set you want first.")
-    if not key:
-        raise ValueError("Connect your Claude API key first.")
+    if not link:
+        raise ValueError("Connect an API key first.")
     songs, text = catalogue(rows, crates, [i["path"] for i in items])
     if not songs:
         raise ValueError("There are no songs in your library to choose from.")
@@ -141,28 +152,25 @@ def draft(prompt, seconds, items, rows, crates, key):
     if mine:
         message += "Current set, in order:\n" + "\n".join(
             f"{n}" + (f" (DJ's note: {_clean(i['note'])})" if i["note"] else "") for n, i in mine.items()) + "\n\n"
-    reply = _ask({"library": text, "message": message + "Request: " + prompt}, key)
-
-    if reply.stop_reason == "refusal":
-        raise ValueError("Claude declined that request. Try wording it differently.")
-    if reply.stop_reason != "end_turn":
-        raise ValueError("Claude’s answer came back incomplete. Try again, or ask for a shorter set.")
-    answer = json.loads([b.text for b in reply.content if b.type == "text"][-1])
+    message += "Request: " + prompt
+    if link["provider"] == "anthropic":
+        answer, cost, tokens = _ask_claude(link, SYSTEM, text, message)
+    else:
+        answer, cost, tokens = ai.chat(link, SYSTEM + "\n\n" + text, message, SCHEMA)
 
     out, used, dropped = [], set(), 0
-    for s in answer["songs"]:
-        t = songs[s["id"] - 1] if 1 <= s["id"] <= len(songs) else None
+    for s in answer["songs"] if isinstance(answer.get("songs"), list) else []:
+        n = s.get("id") if isinstance(s, dict) else s  # some models leave out the notes
+        n = int(n) if isinstance(n, str) and n.isdecimal() else n
+        t = songs[n - 1] if type(n) is int and 1 <= n <= len(songs) else None
         if t is None or t["base"] in used:  # not a real song, or a second version of one
             dropped += 1
             continue
         used.add(t["base"])
-        old = mine.get(s["id"])
+        old = mine.get(n)
         out.append({"path": t["path"], "title": t["title"], "artist": t["artist"],
-                    "note": (old and old["note"]) or _clean(s["note"])[:200]})
+                    "note": (old and old["note"]) or _clean(s.get("note") if isinstance(s, dict) else "")[:200]})
     if not out:
-        raise ValueError("Claude didn’t find songs for that. Try describing it differently.")
-    u = reply.usage
-    cost = (u.input_tokens * PRICE["input"] + (u.cache_creation_input_tokens or 0) * PRICE["write"]
-            + (u.cache_read_input_tokens or 0) * PRICE["read"] + u.output_tokens * PRICE["output"]) / 1e6
-    return {"name": _clean(answer["name"])[:80], "items": out, "summary": answer["summary"].strip(),
-            "cost": round(cost, 3), "dropped": dropped}
+        raise ValueError(f"{link['name']} didn’t find songs for that. Try describing it differently.")
+    return {"name": _clean(answer.get("name"))[:80], "items": out, "summary": str(answer.get("summary") or "").strip()[:1000],
+            "cost": None if cost is None else round(cost, 3), "tokens": tokens, "dropped": dropped}

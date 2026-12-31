@@ -286,7 +286,12 @@ aside section > header span { font-size: 12px; color: var(--faint); }
 .ask form:not(.note) { display: flex; gap: 6px; }
 .ask textarea { flex: 1; height: 26px; min-height: 26px; padding: 4px 8px; resize: vertical; line-height: 1.35; }
 .ask textarea:focus { min-height: 46px; }
-.ask form.note input { width: 100%; margin-top: 8px; }
+.connect label { display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-bottom: 6px; max-width: 560px; }
+.connect label > span { color: var(--dim); }
+.connect label:has(.models) { align-items: start; } .connect label:has(.models) > span { padding-top: 4px; }
+.models { display: grid; gap: 5px; }
+.models select { height: 118px; background-image: none; padding: 3px; appearance: auto; }
+.models small { color: var(--dim); font-size: 11px; overflow-wrap: anywhere; }
 .curve { display: grid; grid-template-columns: 56px 1fr; gap: 3px 8px; padding: 6px 0 10px; }
 .axis { font-size: 11px; color: var(--dim); align-self: end; }
 .axis small { display: block; font-size: 10px; }

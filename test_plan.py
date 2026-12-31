@@ -6,7 +6,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
-from dj_app import claude_key, claude_set
+from dj_app import plan
 
 
 def song(n, **more):
@@ -65,7 +65,7 @@ class Draft(WithServer):
     rows = [song(1), song(2), song("2b", song="s2b", base="s2"), song(3, status="missing"), song(4)]
 
     def draft(self, items=(), rows=None):
-        return claude_set.draft("an hour", 90, list(items), rows or self.rows, {"Crate|x": ["/1.mp3"], "Empty": []}, "sk-ant-test-good-key")
+        return plan.draft("an hour", 90, list(items), rows or self.rows, {"Crate|x": ["/1.mp3"], "Empty": []}, {"provider": "anthropic", "name": "Claude", "key": "sk-ant-test-good-key"})
 
     def answer(self, *ids):
         Fake.answer = {"name": "Night", "summary": "Goes up.", "songs": [{"id": i, "note": f"n{i}"} for i in ids]}
@@ -116,29 +116,6 @@ class Draft(WithServer):
     def test_no_internet(self):
         with mock.patch.dict(os.environ, {"ANTHROPIC_BASE_URL": "http://127.0.0.1:9"}), self.assertRaisesRegex(ValueError, "internet"):
             self.draft()
-
-
-class Key(WithServer):
-    """Uses its own Keychain entry, never yours."""
-
-    def setUp(self):
-        super().setUp()
-        name = f"Phrase Pilot test {os.getpid()}"
-        for attr, value in (("SERVICE", name), ("WHERE", ("-s", name, "-a", "claude"))):
-            p = mock.patch.object(claude_key, attr, value); p.start(); self.addCleanup(p.stop)
-
-    def test_saved_only_when_it_works(self):
-        self.assertIsNone(claude_key.load())
-        for bad in ("", "hello", 'sk-ant-abcdefgh"\ndelete', "sk-ant-wrong-key-here"):
-            with self.assertRaises(ValueError):
-                claude_key.save(bad)
-        self.assertIsNone(claude_key.load())
-        try:
-            claude_key.save(" sk-ant-test-good-key\n")
-            self.assertEqual(claude_key.load(), "sk-ant-test-good-key")
-        finally:
-            claude_key.remove()
-        self.assertIsNone(claude_key.load())
 
 
 if __name__ == "__main__":
