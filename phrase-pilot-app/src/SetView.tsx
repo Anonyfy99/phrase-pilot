@@ -1,31 +1,35 @@
 import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import CueReview from "./CueReview";
 import PlanSet from "./PlanSet";
 import { reorder, tally, type Shape } from "./order";
 import { duration, move, playTimes } from "./sets";
 import { bpmText, compare, percent } from "./mix";
 import { Energy, EnergyShift, Icon, level, openMenu } from "./ui";
 import type { Player } from "./player";
-import type { AiState, DjSet, Draft, SetItem, Track } from "./types";
+import type { AiState, Analysis, DjSet, Draft, SetItem, Track } from "./types";
 
 const PLAY_TIMES = [45, 60, 75, 90, 120, 150, 180, 240];
 /** Hours and minutes. */
 const clock = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}`;
 
 /** One set: its running order, how each song leads to the next, and export to Serato. */
-export default function SetView({ set, byPath, selected, onSelect, onChange, onUndo, onDelete, flush, draft, onAsk, ai, onAi, onMenu, player }: {
+export default function SetView({ set, byPath, selected, onSelect, onChange, onUndo, onDelete, flush, draft, onAsk, ai, onAi, onMenu, player, theme, onAnalyses, onReload, onReviewing }: {
   set: DjSet; byPath: Map<string, Track>; selected: string | null; onSelect: (path: string) => void;
   onChange: (patch: Partial<DjSet>) => void; onUndo: (() => void) | null; onDelete: () => void;
   flush: () => Promise<void>;
   draft?: Draft; onAsk: (prompt: string) => Promise<true | undefined>; ai: AiState; onAi: (to: AiState["connected"]) => void;
   onMenu: (e: MouseEvent, t: Track) => void; player: Player;
+  theme: string; onAnalyses: (found: Record<string, Analysis>) => void; onReload: () => void; onReviewing: (on: boolean) => void;
 }) {
   const [asking, setAsking] = useState<"export" | "delete" | null>(null);
+  const [cueing, setCueing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { onReviewing(cueing); return () => onReviewing(false); }, [cueing, onReviewing]);
 
   const { items } = set;
   const put = (next: SetItem[]) => { setMessage(""); setAsking(null); onChange({ items: next }); };
@@ -50,7 +54,7 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
 
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || !(e.target === document.body || (e.target instanceof Element && e.target === box.current))) return;
+      if (cueing || e.metaKey || e.ctrlKey || !(e.target === document.body || (e.target instanceof Element && e.target === box.current))) return;
       const at = items.findIndex((i) => i.path === selected);
       const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
       if (step) {
@@ -90,6 +94,9 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
     } catch (e) { setError(String(e)); } finally { setBusy(false); }
   };
 
+  if (cueing) return <CueReview set={set} byPath={byPath} player={player} theme={theme} onAnalyses={onAnalyses}
+    onClose={() => setCueing(false)} onWritten={onReload} />;
+
   let clockAt = 0;
   const starts = times.map((t) => { const at = clockAt; clockAt += t; return at; });
   return (
@@ -109,6 +116,7 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
               { label: "Keep the energy curve", run: () => smooth("shape") },
               { label: "Build to a peak (can change song 1)", run: () => smooth("build") },
               { label: "Best tempo and key flow only", run: () => smooth("smooth") }])}>Reorder</button>
+          <button disabled={!items.length} title="Suggest hot cues for every song, then review them before anything is added" onClick={() => { setMessage(""); setAsking(null); setCueing(true); }}>Hot cues…</button>
           <button className="action" disabled={busy || !items.length} onClick={() => setAsking("export")}>{busy ? "Exporting…" : "Export to Serato"}</button>
           <button className="icon-button" aria-label="More set actions" onClick={(e) => openMenu(e, () => [
             { label: "Delete set…", danger: true, run: () => setAsking("delete") }])}><Icon name="more" /></button>

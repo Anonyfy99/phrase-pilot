@@ -45,6 +45,7 @@ export default function App() {
   const [compared, setCompared] = useState<string | null>(null);
   const [wish, setWish] = useState<RecFilter>(NO_REC);
   const [reveal, setReveal] = useState(0);
+  const [reviewing, setReviewing] = useState(false);  // cues for a whole set: the song panel would show a second, separate plan
   const [palette, setPalette] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [size, setSize] = useState(innerWidth);
@@ -118,6 +119,10 @@ export default function App() {
 
   const saveAnalysis = useCallback((path: string, analysis: Analysis) => {
     setLib((l) => l && { ...l, tracks: l.tracks.map((t) => (t.path === path ? { ...t, analysis } : t)) });
+  }, []);
+
+  const saveAnalyses = useCallback((found: Record<string, Analysis>) => {
+    setLib((l) => l && { ...l, tracks: l.tracks.map((t) => (found[t.path] ? { ...t, analysis: found[t.path] } : t)) });
   }, []);
 
   const active = sets.find((s) => s.id === setId);
@@ -317,12 +322,12 @@ export default function App() {
           <button className="icon-button" aria-label={navOpen ? "Hide sidebar" : "Show sidebar"} title="Sidebar (⌘B)" onClick={() => setNavOpen(!navOpen)}><Icon name="left" /></button>
           <h1 data-tauri-drag-region>{parent && <small>{parent} /</small>}{title}</h1>
           <button className="command" title="Find anything (⌘K)" onClick={() => setPalette(true)}><Icon name="search" />Go to<kbd>⌘K</kbd></button>
-          <button className="icon-button" aria-label={sideOpen ? "Hide inspector" : "Show inspector"} title="Inspector (⌘I)" onClick={() => setSideOpen(!sideOpen)}><Icon name="right" /></button>
+          <button className="icon-button" aria-label={sideOpen ? "Hide inspector" : "Show inspector"} title={reviewing ? "Hidden while you review a set’s cues" : "Inspector (⌘I)"} disabled={reviewing} onClick={() => setSideOpen(!sideOpen)}><Icon name="right" /></button>
         </div>
 
         {view === "live" ? <Live state={live} error={liveError} desk={desk} />
         : view === "set" && active ? (
-          <SetView key={active.id} set={active} byPath={byPath} selected={selected} onSelect={setSelected} onMenu={songMenu} player={player}
+          <SetView key={active.id} theme={look} onAnalyses={saveAnalyses} onReload={load} onReviewing={setReviewing} set={active} byPath={byPath} selected={selected} onSelect={setSelected} onMenu={songMenu} player={player}
             onChange={(patch) => changeSet(active, patch)} onDelete={() => deleteSet(active.id)}
             onUndo={past[active.id]?.length ? () => undoSet(active.id) : null} flush={() => saving.current}
             draft={drafts[active.id]} onAsk={(prompt) => askAi(active, prompt)} ai={ai} onAi={(connected) => setAi((a) => ({ ...a, connected }))} />
@@ -365,7 +370,7 @@ export default function App() {
         </>}
       </main>
 
-      {sideOpen && <>
+      {sideOpen && !reviewing && <>
         <Divider side="right" label="Inspector width" width={room} onWidth={setSideWidth} {...INSPECTOR} />
         <aside aria-label="Selected song">
           {track ? <Inspector key={track.path} track={track} desk={desk} copies={copies.get(track.song) ?? []} hideSet={view === "set"} theme={look}

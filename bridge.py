@@ -18,9 +18,13 @@
   bridge.py live             every song ranked for what Serato is playing
   bridge.py write PATH CUES  add cues, a JSON list of [name, ms], to the song (backed up first)
   bridge.py undo PATH        take those cues out again
+  bridge.py cue-state        what hot cues each song has; reads {"paths"} from stdin
+  bridge.py analyze-many     cue suggestions for {"paths"} from stdin
+  bridge.py write-many       `write` for {"songs": [{"path", "cues"}], "batch"} from stdin
+  bridge.py undo-many        `undo` for {"paths"} from stdin
   bridge.py copy PATH        write the suggested cues into a COPY in test_copies/ (never the real file)
 
-Only `write` and `undo` change a song. Only `export-set` writes to Serato's library, and only a new crate file.
+Only `write`, `undo`, `write-many` and `undo-many` change a song. Only `export-set` writes to Serato's library, and only a new crate file.
 """
 import json
 import os
@@ -157,12 +161,63 @@ def analyze_track(path):
         raise ValueError("The file is not where Serato expects it.")
     from dj_app.cues import analyze  # slow import, so only here
     result = analyze(track["local"])
-    saved = read_json(APP_CUES)
-    saved[path] = result
-    tmp = APP_CUES.with_suffix(".tmp")
-    tmp.write_text(json.dumps(saved, indent=1))
-    tmp.replace(APP_CUES)
+    save_analyses({path: result})
     return result
+
+
+def save_analyses(new):
+    from dj_app.lock import locked
+    with locked(APP_CUES.parent):
+        saved = read_json(APP_CUES)
+        saved.update(new)
+        tmp = APP_CUES.with_suffix(".tmp")
+        tmp.write_text(json.dumps(saved, indent=1))
+        tmp.replace(APP_CUES)
+
+
+def _analyze_one(local):
+    from dj_app.cues import analyze
+    try:
+        return analyze(local), None
+    except ValueError as e:
+        return None, str(e)
+    except Exception:  # damaged audio
+        return None, "Couldn’t read the audio."
+
+
+def analyze_many():
+    """{path: {"analysis", "error"}} for the {"paths"} on stdin, several songs at a time."""
+    from concurrent.futures import ProcessPoolExecutor
+    from dj_app.serato_write import serato_running
+    if serato_running():
+        raise ValueError("Quit Serato first. Listening to a whole set is heavy, and cues can only be added while it’s closed.")
+    wanted = set(json.load(sys.stdin)["paths"])
+    tracks = [t for t in load_tracks() if t["path"] in wanted and t["status"] == "ok"]
+    os.environ["OMP_NUM_THREADS"] = "1"
+    with ProcessPoolExecutor(min(6, max(1, (os.cpu_count() or 2) - 2))) as pool:
+        found = dict(zip([t["path"] for t in tracks], pool.map(_analyze_one, [t["local"] for t in tracks])))
+    save_analyses({p: a for p, (a, _) in found.items() if a})
+    return {p: {"analysis": a, "error": e} for p, (a, e) in found.items()}
+
+
+def cue_state():
+    """What is in each song now, for the {"paths"} on stdin, in that order."""
+    from dj_app.serato_write import read_cues, written
+    tracks, log, out = {t["path"]: t for t in load_tracks()}, written(), []
+    for path in json.load(sys.stdin)["paths"]:
+        t = tracks.get(path)
+        row = {"path": path, "existing": [], "problem": None, "added": False, "batch": None}
+        out.append(row)
+        if t is None or t["status"] != "ok":
+            row["problem"] = "Not in your Serato library" if t is None else "Only in iCloud" if t["status"] == "cloud" else "File missing"
+            continue
+        try:
+            row["existing"] = read_cues(t["local"])
+        except Exception:
+            row["problem"] = "Its tags can’t be read"
+        if t["local"] in log:
+            row.update(added=True, batch=log[t["local"]].get("batch"))
+    return out
 
 
 def write_cues(path, cues):
@@ -171,6 +226,35 @@ def write_cues(path, cues):
     if track["status"] != "ok":
         raise ValueError("The song isn’t on this Mac, so cues can’t be added.")
     return write(track["local"], json.loads(cues))
+
+
+def _each(songs, job):
+    """Runs job(song, local path) for each; one song's problem doesn't stop the others. [{"path", "error"}]"""
+    from dj_app.serato_write import _check_closed
+    tracks, out = {t["path"]: t for t in load_tracks()}, []
+    for s in songs:
+        _check_closed()  # if Serato opens halfway, stop
+        t, error = tracks.get(s["path"]), None
+        try:
+            if t is None or t["status"] != "ok":
+                raise ValueError("The song isn’t on this Mac.")
+            job(s, t["local"])
+        except Exception as e:
+            error = str(e) or type(e).__name__
+        out.append({"path": s["path"], "error": error})
+    return out
+
+
+def write_many():
+    """Adds cues to {"songs": [{"path", "cues"}], "batch"} from stdin, each backed up and checked like `write`."""
+    from dj_app.serato_write import write
+    ask = json.load(sys.stdin)
+    return _each(ask["songs"], lambda s, local: write(local, s["cues"], str(ask["batch"])))
+
+
+def undo_many():
+    from dj_app.serato_write import undo
+    return _each([{"path": p} for p in json.load(sys.stdin)["paths"]], lambda _, local: undo(local))
 
 
 def undo_cues(path):
@@ -268,7 +352,8 @@ def main():
     cmd, args = sys.argv[1], sys.argv[2:]
     try:
         out = {"library": library, "scan": scan, "detail": detail, "media": media, "analyze": analyze_track, "now": now, "live": live,
-               "write": write_cues, "undo": undo_cues, "sets": sets,
+               "write": write_cues, "undo": undo_cues, "cue-state": cue_state, "analyze-many": analyze_many,
+               "write-many": write_many, "undo-many": undo_many, "sets": sets,
                "save-set": save_set, "delete-set": delete_set, "export-set": export_set,
                "draft-set": draft_set, "ai": ai_state, "check-key": check_key, "save-key": save_key, "remove-key": remove_key, "copy": copy_cues}[cmd](*args)
     except Exception as e:

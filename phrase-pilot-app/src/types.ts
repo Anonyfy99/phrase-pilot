@@ -12,6 +12,8 @@ export type HotCue = { pad: number; ms: number; name: string; color: string };
 export type Info = {
   matches: Match[]; existing: HotCue[]; tag_error: string | null; can_undo: boolean; added: number[];
 };
+/** One song's saved hot cues. `added`: Phrase Pilot put cues in. `batch`: the whole-set run that did. */
+export type CueState = { path: string; existing: HotCue[]; problem: string | null; added: boolean; batch: string | null };
 export type Deck = {
   id: number; path: string; title: string; artist: string; bpm: number; key: string; deck: string; played: boolean;
 };

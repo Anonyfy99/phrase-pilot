@@ -2,15 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } fr
 import { invoke } from "@tauri-apps/api/core";
 import Transitions, { type Desk } from "./Transitions";
 import Waveform, { loadMedia, type Mark, type Media } from "./Waveform";
+import { CUE_COLORS, freePads, GUESSES, PADS, planCues, type Edits } from "./cues";
 import { bpmText, clock, genreOf } from "./mix";
 import { Energy, freeKey, Icon, Section } from "./ui";
 import type { Analysis, Info, Track } from "./types";
-
-/** The colors Serato shows these cues in once they are added. */
-export const CUE_COLORS: Record<string, string> = { INTRO: "#3ea65b", START: "#58a6e8", DROP: "#e5534b", BREAKDOWN: "#e39a35", "MIX OUT": "#b07be0" };
-/** Only the biggest rise and fall in loudness, so these start unticked. */
-const GUESSES = ["DROP", "BREAKDOWN"];
-const PADS = [1, 2, 3, 4, 5, 6, 7, 8];
 
 export default function Inspector({ track, desk, copies, hideSet, comparing, theme, onCompare, onMenu, onSelect, onAnalysis }: {
   track: Track; desk: Desk; copies: Track[]; hideSet: boolean; comparing: boolean; theme: string; onCompare: () => void;
@@ -21,7 +16,7 @@ export default function Inspector({ track, desk, copies, hideSet, comparing, the
   const [infoError, setInfoError] = useState("");
   const [media, setMedia] = useState<Media | null>(null);
   const [mediaError, setMediaError] = useState("");
-  const [edits, setEdits] = useState<Record<string, { ms?: number; on?: boolean }>>({});
+  const [edits, setEdits] = useState<Edits>({});
   const [busy, setBusy] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [message, setMessage] = useState("");
@@ -59,13 +54,9 @@ export default function Inspector({ track, desk, copies, hideSet, comparing, the
   };
   const a = track.analysis, existing = info?.existing ?? [];
   const end = media?.seconds ?? track.seconds ?? Infinity;
-  const cues = (a?.cues ?? []).map(([name, suggested]) => {
-    const ms = edits[name]?.ms ?? suggested;
-    const taken = existing.some((c) => Math.abs(c.ms - ms) <= 100);
-    return { name, ms, taken, on: !taken && (edits[name]?.on ?? !GUESSES.includes(name)) };
-  });
+  const cues = planCues(a, existing, edits);
   const canPlan = !!info && !info.can_undo && !info.tag_error;
-  const free = PADS.filter((p) => !existing.some((c) => c.pad === p));
+  const free = freePads(existing);
   const chosen = canPlan ? cues.filter((c) => c.on) : [];
   // the same order the song file gets them in
   const planned = new Map(chosen.slice(0, free.length).map((c, i) => [free[i], c]));
