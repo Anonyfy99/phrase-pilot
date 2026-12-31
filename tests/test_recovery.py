@@ -9,8 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import bridge
-from dj_app import camelot, energy, recommend, sets
-from dj_app import serato_write as w
+from dj_app import camelot, energy, recommend, serato_write as w, sets
 from dj_app.places import SERATO
 
 BROKEN = ('{"a":', "", "[1, 2]", "null", '{"/a.mp3": 5}', "\x00\x01")

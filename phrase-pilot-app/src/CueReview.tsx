@@ -176,7 +176,7 @@ const Row = memo(function Row({ item, track, state, plan, open, busy, player, at
     return () => { here = false; };
   }, [open, playable, path]);
   const marks = useMemo<Mark[]>(() => [
-    ...existing.map((c) => ({ ms: c.ms, label: `${c.pad}`, color: c.color, planned: false })),
+    ...(state?.existing ?? []).map((c) => ({ ms: c.ms, label: `${c.pad}`, color: c.color, planned: false })),
     ...(plan?.chosen ?? []).map((c) => ({ ms: c.ms, label: c.name, color: CUE_COLORS[c.name] ?? "#999", planned: true })),
   ], [state, plan]);
   const play = (ms: number) => player.play(path, ms / 1000);

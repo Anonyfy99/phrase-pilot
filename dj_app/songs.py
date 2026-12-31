@@ -64,7 +64,7 @@ def group_copies(tracks):
         t["base"], t["label"] = song_id(t["title"], t["artist"]), version_label(t["title"], t.get("name", ""))
         key = f"{t['base']}#{t['label']}"
         if t["bpm"] > 0:
-            for i, bpm in enumerate(tempos[key]):
+            for i, bpm in enumerate(tempos[key]):  # noqa: B007  (the number it stops at is used below)
                 if min(abs(t["bpm"] * m / bpm - 1) for m in (1, 2, 0.5)) <= 0.03:
                     break
             else:

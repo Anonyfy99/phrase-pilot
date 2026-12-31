@@ -88,6 +88,7 @@ def load_tracks():
 def load_crates(unreadable=None):
     """{name: paths}. The names of damaged crates are added to the `unreadable` list; the rest still load."""
     from serato_tools.crate import Crate
+
     from dj_app.recommend import DEFAULT_DB
     out = {}
     folder = Path(DEFAULT_DB).parent / "Subcrates"
@@ -245,6 +246,7 @@ def _analyze_one(local):
 def analyze_many():
     """{path: {"analysis", "error"}} for the {"paths"} on stdin, several songs at a time."""
     from concurrent.futures import ProcessPoolExecutor
+
     from dj_app.serato_write import serato_running
     if serato_running():
         raise ValueError("Quit Serato first. Listening to a whole set is heavy, and cues can only be added while it’s closed.")
@@ -252,7 +254,7 @@ def analyze_many():
     tracks = [t for t in load_tracks() if t["path"] in wanted and t["status"] == "ok" and not no_cues(t)]
     os.environ["OMP_NUM_THREADS"] = "1"
     with ProcessPoolExecutor(min(6, max(1, (os.cpu_count() or 2) - 2))) as pool:
-        found = dict(zip([t["path"] for t in tracks], pool.map(_analyze_one, [t["local"] for t in tracks])))
+        found = dict(zip([t["path"] for t in tracks], pool.map(_analyze_one, [t["local"] for t in tracks]), strict=True))
     save_analyses({p: a for p, (a, _) in found.items() if a})
     return {p: {"analysis": a, "error": e} for p, (a, e) in found.items()}
 
@@ -343,8 +345,8 @@ def now():
 
 def live():
     """The library ranked for the track started last, leaving out every version of what was played or is on a deck."""
-    from dj_app.songs import song_id
     from dj_app.camelot import parse_key
+    from dj_app.songs import song_id
     state = now()
     current = next((d for d in state["decks"] if d["played"]), None)
     if current is None:

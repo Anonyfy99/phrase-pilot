@@ -65,7 +65,8 @@ class Draft(WithServer):
     rows = [song(1), song(2), song("2b", song="s2b", base="s2"), song(3, status="missing"), song(4)]
 
     def draft(self, items=(), rows=None):
-        return plan.draft("an hour", 90, list(items), rows or self.rows, {"Crate|x": ["/1.mp3"], "Empty": []}, {"provider": "anthropic", "name": "Claude", "key": "sk-ant-test-good-key"})
+        link = {"provider": "anthropic", "name": "Claude", "key": "sk-ant-test-good-key"}
+        return plan.draft("an hour", 90, list(items), rows or self.rows, {"Crate|x": ["/1.mp3"], "Empty": []}, link)
 
     def answer(self, *ids):
         Fake.answer = {"name": "Night", "summary": "Goes up.", "songs": [{"id": i, "note": f"n{i}"} for i in ids]}

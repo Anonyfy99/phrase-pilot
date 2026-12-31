@@ -1,0 +1,7 @@
+# For working on Phrase Pilot: packing the app, checking the code, and training the cue model.
+-r requirements.txt
+pyinstaller==6.22.3
+ruff==0.17.8
+pip-audit==2.10.1
+# only for tools/train_cues.py
+scikit-learn==1.10.0

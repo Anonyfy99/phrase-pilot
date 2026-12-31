@@ -1,0 +1,51 @@
+# Checks for the Python code: ruff check
+target-version = "py312"
+line-length = 160
+extend-exclude = ["phrase-pilot-app"]
+
+[lint]
+select = [
+    "E", "W",    # style errors, trailing spaces, line length
+    "F",         # unused and undefined names
+    "I",         # import order
+    "B",         # likely bugs
+    "S",         # security
+    "T10", "T20",  # left-over breakpoints and prints: the app reads what bridge.py prints, so a stray one breaks it
+    "UP", "C4", "PIE",  # outdated or roundabout Python
+    "PLE", "PLW",  # errors and suspicious code
+    "RUF",
+]
+ignore = [
+    # The code is deliberately dense: short related statements share a line, and small helpers are lambdas.
+    "E701", "E702", "E731",
+    # Every program is started from a list with a fixed name, never through a shell. Shell use is still an error (S602, S604, S605).
+    "S603",
+    # Each call looks at the exit code itself, or checks the outcome.
+    "PLW1510",
+    # One damaged song or tag must not stop the rest. Each place says what it leaves out.
+    "S110", "S112",
+    # "line = line.strip()" at the top of a loop is clear enough.
+    "PLW2901",
+    # "%d%s" % pair is the shortest way to format a pair that is already made.
+    "UP031",
+    # Rounding numpy numbers doesn't always give a plain int, which JSON needs.
+    "RUF046",
+]
+# The app's own text uses typographic apostrophes and dashes.
+allowed-confusables = ["’", "–"]
+
+[lint.flake8-comprehensions]
+allow-dict-calls-with-keyword-arguments = true
+
+[lint.per-file-ignores]
+"tests/*" = [
+    "RUF012",  # stand-in classes that share their state on purpose
+]
+".github/*" = ["T20"]
+"tools/*" = [
+    "T20",   # run by hand, so they print
+    "S311",  # invented songs don't need unpredictable numbers
+]
+
+[lint.isort]
+combine-as-imports = true

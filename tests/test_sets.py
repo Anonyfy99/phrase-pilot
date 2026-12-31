@@ -82,8 +82,9 @@ class Crates(Temp):
         for name, paths, why in (("x", [], "no songs"), (" / ", ["/a.mp3"], "name"), ("x", ["/Volumes/U/a.mp3"], "external")):
             with self.assertRaisesRegex(ValueError, why):
                 serato_crate.export(name, paths, self.crates)
-        with mock.patch.object(serato_crate, "build", lambda p: serato_crate._tag("vrsn", "x")), self.assertRaises(Exception):
-            serato_crate.export("x", ["/a.mp3"], self.crates)
+        for version, why in (("x", "version"), (serato_crate.VERSION, "did not read back")):  # a crate that can't be read, and one without its song
+            with mock.patch.object(serato_crate, "build", lambda p, v=version: serato_crate._tag("vrsn", v)), self.assertRaisesRegex(Exception, why):
+                serato_crate.export("x", ["/a.mp3"], self.crates)
         self.assertEqual(hashes(self.crates), before)
 
     def test_bridge_skips_songs_that_left_the_library(self):

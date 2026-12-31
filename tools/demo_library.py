@@ -127,7 +127,8 @@ def _database(found, serato):
     out, added = [text("vrsn", "2.0/Serato Scratch LIVE Database")], int(time.time()) - 90 * 86400
     for s in found:
         length = "%02d:%05.2f" % divmod(s["seconds"], 60)
-        out.append(tag("otrk", b"".join([text("ttyp", s["path"].rsplit(".", 1)[1]), text("pfil", s["path"].lstrip("/")), text("tsng", s["title"]), text("tart", s["artist"]),
+        out.append(tag("otrk", b"".join([text("ttyp", s["path"].rsplit(".", 1)[1]), text("pfil", s["path"].lstrip("/")), text("tsng", s["title"]),
+                                       text("tart", s["artist"]),
                                        text("talb", s["album"]), text("tgen", s["genre"]), text("tlen", length), text("tbpm", f"{s['bpm']:.2f}"),
                                        text("tkey", s["key"]), text("ttyr", s["year"]), tag("uadd", struct.pack(">I", added + s["n"] * 3600))])))
     serato.mkdir(parents=True, exist_ok=True)
@@ -159,8 +160,10 @@ def _history(found, file):
         con.execute("insert into history_session values (?,?,?)", (n, at, -1 if going else at + 3000))
         for i, s in enumerate(sorted(chosen, key=lambda s: s["bpm"])):
             start, last = at + i * 130, going and i >= len(chosen) - 2
-            con.execute("insert into history_entry (session_id, portable_id, name, artist, bpm, key, deck, played, start_time, end_time) values (?,?,?,?,?,?,?,?,?,?)",
-                        (n, s["path"].lstrip("/"), s["title"], s["artist"], s["bpm"], s["key"], str(i % 2 + 1), int(not (going and i == len(chosen) - 1)), start, -1 if last else start + 140))
+            con.execute("insert into history_entry (session_id, portable_id, name, artist, bpm, key, deck, played, start_time, end_time)"
+                        " values (?,?,?,?,?,?,?,?,?,?)",
+                        (n, s["path"].lstrip("/"), s["title"], s["artist"], s["bpm"], s["key"], str(i % 2 + 1),
+                         int(not (going and i == len(chosen) - 1)), start, -1 if last else start + 140))
     con.commit(); con.close()
 
 

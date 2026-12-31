@@ -1,8 +1,30 @@
-serato-tools==7.1.0
-mutagen
-numpy
-scipy
-soundfile
+# What the app needs to run: the seven packages it uses, and everything those bring along, all pinned.
+# To update one, change its line, install into a fresh Python 3.12 environment and copy what `pip freeze` says.
+
+# used directly
 anthropic==1.17.0
-# only for train_cues.py:
-scikit-learn
+mutagen==1.48.1
+numpy==2.6.0
+scipy==1.18.1
+serato-tools==7.1.0
+soundfile==0.14.0
+truststore==0.10.5
+
+# brought along by those
+annotated-types==0.9.0
+anyio==4.17.0
+cffi==2.1.1
+docstring_parser==0.18.0
+h11==0.16.0
+httpcore2==2.18.4
+httpx2==2.18.4
+idna==3.22
+jiter==0.21.0
+opentelemetry-api==1.46.2
+pycparser==3.12
+pydantic==2.14.4
+pydantic_core==2.50.5
+sniffio==1.3.1
+tqdm==4.70.2
+typing-inspection==0.4.5
+typing_extensions==4.16.0

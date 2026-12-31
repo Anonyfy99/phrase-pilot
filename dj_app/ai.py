@@ -47,12 +47,12 @@ def _where(provider):
 
 
 def _key(provider):
-    r = subprocess.run(["security", "find-generic-password", *_where(provider), "-w"], capture_output=True, text=True)
+    r = subprocess.run(["/usr/bin/security", "find-generic-password", *_where(provider), "-w"], capture_output=True, text=True)
     return r.stdout.strip() if r.returncode == 0 else ""
 
 
 def _forget(provider):
-    subprocess.run(["security", "delete-generic-password", *_where(provider)], capture_output=True)
+    subprocess.run(["/usr/bin/security", "delete-generic-password", *_where(provider)], capture_output=True)
     if _key(provider):
         raise ValueError("The Mac’s Keychain didn’t remove the key.")
 
@@ -98,7 +98,7 @@ def _tidy(provider, key, base):
         base = re.sub(r"/(chat/completions|models)?/*$", "", (base or "").strip())
         parts = urlsplit(base)
         if not parts.hostname or parts.username or parts.query or not (
-                parts.scheme == "https" or parts.scheme == "http" and _on_this_mac(base)):
+                parts.scheme == "https" or (parts.scheme == "http" and _on_this_mac(base))):
             raise ValueError("The address should start with https://, for example https://api.example.com/v1. "
                              "http:// only works for a model on this Mac.")
     else:
@@ -133,7 +133,7 @@ def check(provider, key, base=None):
         if not isinstance(m, dict) or not isinstance(m.get("id"), str) or NOT_TEXT.search(m["id"]):
             continue
         room = m.get("context_length") or m.get("context_window") or m.get("max_context_length")
-        if isinstance(room, int) and room < ROOM or (m.get("capabilities") or {}).get("completion_chat") is False:
+        if (isinstance(room, int) and room < ROOM) or (m.get("capabilities") or {}).get("completion_chat") is False:
             continue
         price = m.get("pricing") if isinstance(m.get("pricing"), dict) else {}
         try:
@@ -157,7 +157,7 @@ def save(provider, key, base=None, model=""):
         raise ValueError("Choose a model first.")
     if key:  # through stdin, because other programs can read command lines
         service, account = _where(provider)[1::2]
-        r = subprocess.run(["security", "-i"], text=True, capture_output=True,
+        r = subprocess.run(["/usr/bin/security", "-i"], text=True, capture_output=True,
                            input=f'add-generic-password -U -s "{service}" -a {account} -w "{key}"\n')
         if r.returncode or _key(provider) != key:
             raise ValueError("The key works, but the Mac’s Keychain didn’t save it.")
@@ -187,8 +187,13 @@ def _open(link, path, body=None, timeout=30):
     headers = {"Content-Type": "application/json", "User-Agent": "PhrasePilot"}
     if link["key"]:
         headers["Authorization"] = "Bearer " + link["key"]
-    r = urllib.request.Request(link["base"] + path, headers=headers, data=json.dumps(body).encode() if body is not None else None)
-    return urllib.request.build_opener(_NoRedirect).open(r, timeout=timeout)
+    # `_tidy` lets only https:// addresses through, and http:// ones on this Mac
+    r = urllib.request.Request(link["base"] + path, headers=headers, data=json.dumps(body).encode() if body is not None else None)  # noqa: S310
+    import ssl
+
+    import truststore  # the Mac's own certificates: Python from python.org and the installed app have none of their own
+    secure = urllib.request.HTTPSHandler(context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
+    return urllib.request.build_opener(_NoRedirect, secure).open(r, timeout=timeout)
 
 
 def _said(body):
@@ -209,12 +214,12 @@ def _explain(name, status, text, key=""):
     low = text.lower()
     if key:
         text = text.replace(key, "your key")
-    if status in (401, 403) or status == 400 and "api key" in low:
+    if status in (401, 403) or (status == 400 and "api key" in low):
         return f"{name} didn’t accept that API key. Check it, or make a new one." if status != 403 else \
             f"{name} says this key isn’t allowed to do that{': ' + text if text else '.'}"
     if status == 402 or "quota" in low or "billing" in low or "credit" in low or "balance" in low:
         return f"Your {name} account seems to be out of credit or over its quota. Check billing there."
-    if status == 413 or "context" in low and ("length" in low or "window" in low) or "too many tokens" in low or "too large" in low:
+    if status == 413 or ("context" in low and ("length" in low or "window" in low)) or "too many tokens" in low or "too large" in low:
         return "Your library is too long for that model or your plan there. Choose a model with a larger context window."
     if status == 429:
         return f"You’ve hit {name}’s limit for now. Wait a minute and try again."

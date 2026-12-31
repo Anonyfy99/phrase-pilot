@@ -50,7 +50,8 @@ class Service(BaseHTTPRequestHandler):
         text = Service.raw if Service.raw is not None else json.dumps(Service.answer)
         usage = {"total_tokens": 41234, "cost": 0.0321}
         if not Service.stream:
-            return self.reply(200, "application/json", json.dumps({"choices": [{"message": {"content": text}, "finish_reason": Service.end}], "usage": usage}).encode())
+            whole = {"choices": [{"message": {"content": text}, "finish_reason": Service.end}], "usage": usage}
+            return self.reply(200, "application/json", json.dumps(whole).encode())
         parts = [{"choices": [{"delta": {"content": text[i:i + 9]}, "finish_reason": None}]} for i in range(0, len(text), 9)]
         if Service.end: parts.append({"choices": [{"delta": {}, "finish_reason": Service.end}]})
         parts.append({"choices": [], "usage": usage})
@@ -106,7 +107,8 @@ class Chat(Base):
             with self.assertRaisesRegex(ValueError, words): self.draft()
         for status, body, words in ((429, {"error": {"message": "You exceeded your current quota"}}, "out of credit"), (429, {"detail": "slow down"}, "limit"),
                                     (400, [{"error": {"message": "maximum context length is 8192"}}], "larger context"), (503, {}, "busy"),
-                                    (400, {"code": "x", "error": "API key not valid"}, "accept that API key"), (418, {"error": {"message": f"odd {GOOD}"}}, "odd your key")):
+                                    (400, {"code": "x", "error": "API key not valid"}, "accept that API key"),
+                                    (418, {"error": {"message": f"odd {GOOD}"}}, "odd your key")):
             Service.error, Service.seen = (status, body), []
             with self.assertRaisesRegex(ValueError, words): self.draft()
             self.assertEqual(len(Service.seen), 1)
@@ -129,7 +131,8 @@ class Keys(Base):
 
     def test_keys_never_go_to_the_wrong_place(self):
         for provider, key, words in (("openai", "sk-ant-abcdefghijk", "key for Claude"), ("anthropic", "sk-or-v1-abcdefgh", "key for OpenRouter"),
-                                     ("google", "gsk_abcdefghijk", "key for Groq"), ("mistral", 'abcdefgh"\ndelete', "look like an API key"), ("nope", GOOD, "Choose a service")):
+                                     ("google", "gsk_abcdefghijk", "key for Groq"), ("mistral", 'abcdefgh"\ndelete', "look like an API key"),
+                                     ("nope", GOOD, "Choose a service")):
             with self.assertRaisesRegex(ValueError, words): ai.check(provider, key)
         for base in ("http://example.com/v1", "ftp://x", "", "https://user:pw@example.com"):
             with self.assertRaisesRegex(ValueError, "https://"): ai.check("other", GOOD, base)

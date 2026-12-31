@@ -67,12 +67,14 @@ export default function TrackTable({ rows, selected, marks, onSelect, onMarks, o
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  useEffect(() => { box.current!.scrollTop = 0; setView((v) => ({ ...v, top: 0 })); }, [filters, sort, rows.length === 0]);
+  const none = rows.length === 0;
+  useEffect(() => { box.current!.scrollTop = 0; setView((v) => ({ ...v, top: 0 })); }, [filters, sort, none]);
   const show = (i: number, middle = false) => {
     const el = box.current!, room = el.clientHeight - HEAD;
     if (middle && (i * height < el.scrollTop || (i + 1) * height > el.scrollTop + room)) el.scrollTop = i * height - room / 2;
     else el.scrollTop = Math.min(i * height, Math.max(el.scrollTop, (i + 1) * height - room));
   };
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- only when asked to, not each time the list changes
   useEffect(() => { const i = rows.findIndex((t) => t.path === selected); if (reveal && i >= 0) show(i, true); }, [reveal]);
 
   const range = (from: string | null, to: number) => {

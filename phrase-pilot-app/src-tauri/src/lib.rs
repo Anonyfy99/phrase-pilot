@@ -4,6 +4,7 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use tauri::menu::{AboutMetadata, HELP_SUBMENU_ID, Menu, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Emitter, Manager, State, Wry};
+use tauri_plugin_opener::OpenerExt;
 
 /// The program that does the work on songs, and the script to give it, if it needs one.
 struct Backend {
@@ -19,6 +20,12 @@ fn find_backend(app: &AppHandle) -> tauri::Result<Backend> {
         return Ok(Backend { program: root.join(".venv/bin/python"), script: Some(root.join("bridge.py")) });
     }
     Ok(Backend { program: app.path().resource_dir()?.join("backend/phrase-pilot-backend"), script: None })
+}
+
+/// The licenses of everything inside the app, next to the app's own files.
+fn licenses(app: &AppHandle) -> tauri::Result<PathBuf> {
+    let folder = if cfg!(debug_assertions) { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..") } else { app.path().resource_dir()? };
+    Ok(folder.join("THIRD_PARTY_LICENSES.txt"))
 }
 
 /// Runs one bridge.py command off the UI thread and returns its JSON output.
@@ -235,7 +242,7 @@ fn menus(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         &Submenu::with_id_and_items(app, WINDOW_SUBMENU_ID, "Window", true, &[
             &PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?,
         ])?,
-        &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&own("keys", "Keyboard Shortcuts", None)?])?,
+        &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&own("keys", "Keyboard Shortcuts", None)?, &own("licenses", "Licenses", None)?])?,
     ])?;
     app.manage(SetItems { duplicate, undo });
     Ok(menu)
@@ -252,6 +259,12 @@ pub fn run() {
         })
         .menu(menus)
         .on_menu_event(|app, event| {
+            if event.id().as_ref() == "licenses" {
+                if let Ok(file) = licenses(app) {
+                    let _ = app.opener().open_path(file.to_string_lossy(), None::<&str>);
+                }
+                return;
+            }
             let _ = app.emit("menu", event.id().as_ref());
         })
         .invoke_handler(tauri::generate_handler![

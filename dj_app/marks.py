@@ -33,7 +33,7 @@ def save(paths, **change):
     """Set or, with None, remove "energy" or "label" for these songs."""
     energy, label = change.get("energy"), change.get("label")
     if not change.keys() <= {"energy", "label"} or label not in (None, "clean", "dirty") \
-            or not (energy is None or type(energy) is int and 1 <= energy <= 10):
+            or not (energy is None or (type(energy) is int and 1 <= energy <= 10)):
         raise ValueError("That isn’t something that can be saved about a song.")
     f = _file()
     f.parent.mkdir(parents=True, exist_ok=True)
