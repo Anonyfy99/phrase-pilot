@@ -32,56 +32,30 @@
       "devCsp": null,
       "assetProtocol": {
         "enable": true,
-        "scope": [
-          "$HOME/Music/**/*.mp3",
-          "$HOME/Music/**/*.m4a",
-          "$HOME/Music/**/*.mp4",
-          "$HOME/Music/**/*.aac",
-          "$HOME/Music/**/*.aif",
-          "$HOME/Music/**/*.aiff",
-          "$HOME/Music/**/*.wav",
-          "$HOME/Music/**/*.flac",
-          "$HOME/Music/**/*.ogg",
-          "$HOME/Desktop/**/*.mp3",
-          "$HOME/Desktop/**/*.m4a",
-          "$HOME/Desktop/**/*.mp4",
-          "$HOME/Desktop/**/*.aac",
-          "$HOME/Desktop/**/*.aif",
-          "$HOME/Desktop/**/*.aiff",
-          "$HOME/Desktop/**/*.wav",
-          "$HOME/Desktop/**/*.flac",
-          "$HOME/Desktop/**/*.ogg",
-          "$HOME/Downloads/**/*.mp3",
-          "$HOME/Downloads/**/*.m4a",
-          "$HOME/Downloads/**/*.mp4",
-          "$HOME/Downloads/**/*.aac",
-          "$HOME/Downloads/**/*.aif",
-          "$HOME/Downloads/**/*.aiff",
-          "$HOME/Downloads/**/*.wav",
-          "$HOME/Downloads/**/*.flac",
-          "$HOME/Downloads/**/*.ogg",
-          "$HOME/Music/DJ/**/*.mp3",
-          "$HOME/Music/DJ/**/*.m4a",
-          "$HOME/Music/DJ/**/*.mp4",
-          "$HOME/Music/DJ/**/*.aac",
-          "$HOME/Music/DJ/**/*.aif",
-          "$HOME/Music/DJ/**/*.aiff",
-          "$HOME/Music/DJ/**/*.wav",
-          "$HOME/Music/DJ/**/*.flac",
-          "$HOME/Music/DJ/**/*.ogg"
-        ]
+        "scope": []
       }
     }
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": [
+      "app",
+      "dmg"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "category": "Music",
+    "copyright": "MIT source code. See Help for licenses.",
+    "macOS": {
+      "minimumSystemVersion": "14.0",
+      "signingIdentity": "-"
+    },
+    "longDescription": "Plans DJ sets, next songs and hot cues from your own Serato library.",
+    "shortDescription": "A set-planning companion for Serato DJ"
   }
 }

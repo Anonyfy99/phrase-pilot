@@ -8,7 +8,7 @@ from unittest import mock
 
 import bridge
 from dj_app import serato_write as w
-from test_phrase_pilot import Writing, songs
+from tests.test_phrase_pilot import Writing, songs
 
 
 class WholeSet(unittest.TestCase):

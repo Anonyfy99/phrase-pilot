@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "resources": {
+      "../../dist/phrase-pilot-backend/": "backend/",
+      "../../THIRD_PARTY_LICENSES.txt": "THIRD_PARTY_LICENSES.txt",
+      "../../LICENSE": "LICENSE"
+    }
+  }
+}

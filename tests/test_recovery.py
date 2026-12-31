@@ -11,6 +11,7 @@ from unittest import mock
 import bridge
 from dj_app import camelot, energy, recommend, sets
 from dj_app import serato_write as w
+from dj_app.places import SERATO
 
 BROKEN = ('{"a":', "", "[1, 2]", "null", '{"/a.mp3": 5}', "\x00\x01")
 ENTRY = {"backup": "/x/a.mp3", "sha": "1", "added": [{"pad": 3, "ms": 5, "name": "START"}], "batch": "7"}
@@ -113,7 +114,7 @@ class FirstRun(Temp):
     def test_one_damaged_crate_does_not_hide_the_others(self):
         self.patch(recommend, "DEFAULT_DB", self.dir / "database V2")
         (self.dir / "Subcrates").mkdir()
-        good = next((Path.home() / "Music/_Serato_/Subcrates").glob("*.crate"))
+        good = next((SERATO / "Subcrates").glob("*.crate"))
         shutil.copy(good, self.dir / "Subcrates/Good.crate")
         (self.dir / "Subcrates/Bad.crate").write_bytes(b"junk" * 9)
         damaged = []
@@ -136,7 +137,7 @@ class Rules(Temp):
         self.assertEqual(sets.load()["sets"], [s])
 
     def test_same_mixing_rules_as_the_app(self):
-        rules = json.loads((bridge.HERE / "phrase-pilot-app/tests/mixing-rules.json").read_text())
+        rules = json.loads((Path(__file__).parent.parent / "phrase-pilot-app/tests/mixing-rules.json").read_text())
         fit = lambda x: "good" if x >= 0.85 else "ok" if x else "bad"
         for a, b, want in rules["keys"]:
             self.assertEqual(fit(camelot.key_score(camelot.parse_key(a), camelot.parse_key(b))), want, (a, b))

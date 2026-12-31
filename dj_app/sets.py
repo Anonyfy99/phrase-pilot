@@ -3,10 +3,10 @@ import json
 import os
 import re
 import time
-from pathlib import Path
 
-FOLDER = Path(os.environ.get("PHRASE_PILOT_TEST_SETS")  # for testing on copies
-              or Path(__file__).resolve().parent.parent / "sets")
+from .places import DATA
+
+FOLDER = DATA / "sets"
 
 
 def _file(set_id):
@@ -49,7 +49,7 @@ def _clean(s):
 
 def save(s):
     s = _clean(s)
-    FOLDER.mkdir(exist_ok=True)
+    FOLDER.mkdir(parents=True, exist_ok=True)
     tmp = FOLDER / f"{s['id']}-{os.getpid()}.tmp"
     with tmp.open("w") as f:
         json.dump(s, f, indent=1, ensure_ascii=False)

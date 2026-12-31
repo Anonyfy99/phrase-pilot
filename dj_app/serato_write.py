@@ -11,8 +11,9 @@ import time
 from pathlib import Path
 
 from .lock import locked
+from .places import DATA
 
-BACKUPS = Path(__file__).resolve().parent.parent / "backups"
+BACKUPS = DATA / "backups"
 LOG = BACKUPS / "log.json"  # song path -> its latest write. A second copy is kept beside it.
 PADS = 8
 COLORS = {"INTRO": "DARKGREEN", "START": "LIGHTBLUE", "DROP": "RED", "BREAKDOWN": "YELLOWORANGE", "MIX OUT": "PURPLE2"}
@@ -186,6 +187,8 @@ def tidy():
     """Move the spare backups to the Trash."""
     with locked(BACKUPS):
         spare = _spare()
+        if spare and not Path("/usr/bin/trash").exists():
+            raise RuntimeError(f"This version of macOS has no Trash command. You can delete old backups yourself, in {BACKUPS}.")
         if spare and subprocess.run(["/usr/bin/trash", *map(str, spare)], capture_output=True).returncode:
             raise RuntimeError("macOS couldn’t move the old backups to the Trash. Check what is left in the backups folder.")
     return backup_use()

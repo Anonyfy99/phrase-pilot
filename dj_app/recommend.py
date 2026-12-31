@@ -3,7 +3,6 @@
 Reads a COPY of Serato's database, so the live library is never touched.
 """
 import math
-import os
 import shutil
 import tempfile
 from pathlib import Path
@@ -11,26 +10,9 @@ from pathlib import Path
 from serato_tools.database_v2 import DatabaseV2
 
 from .camelot import key_score, parse_key
+from .places import SERATO
 
-MAC_HOME = "/Users/me/"
-MOUNT_ROOT = Path.home() / "mnt"  # only exists in the Linux sandbox, not on the Mac
-IN_SANDBOX = MOUNT_ROOT.is_dir()
-DEFAULT_DB = Path(os.environ.get("PHRASE_PILOT_TEST_DB")  # for testing on copies
-                  or (MOUNT_ROOT if IN_SANDBOX else Path.home()) / "Music/_Serato_/database V2")
-
-
-def local_path(mac_path):
-    """Map a path stored in Serato's database (a Mac path) to where it can be read (unchanged on the Mac)."""
-    if not IN_SANDBOX:
-        return mac_path
-    if mac_path.startswith(MAC_HOME):
-        rest = mac_path[len(MAC_HOME):]
-        for folder in ("Music", "Desktop"):
-            if rest.startswith(folder + "/"):
-                return str(MOUNT_ROOT / folder / rest[len(folder) + 1:])
-    return mac_path
-
-
+DEFAULT_DB = SERATO / "database V2"
 KINDS = (".mp3", ".m4a", ".mp4", ".aac", ".aif", ".aiff", ".wav", ".flac", ".ogg")  # cues work in MP3 only
 
 
@@ -65,7 +47,7 @@ def load_tracks(db_path=DEFAULT_DB):
         genre, title, artist, length, year, album = (t.get_value(f, str) if f in t.fields else None
                                                      for f in (F.GENRE, F.TITLE, F.ARTIST, F.LENGTH, F.YEAR, F.ALBUM))
         added = t.get_value(F.DATE_ADDED_U) if F.DATE_ADDED_U in t.fields else None
-        rows.append({"path": path, "local": local_path(path), "name": Path(path).name, "bpm": bpm, "key": key,
+        rows.append({"path": path, "local": path, "name": Path(path).name, "bpm": bpm, "key": key,
                      "camelot": parse_key(key), "genre": genre or "",
                      "title": title or Path(path).stem, "artist": artist or "", "length": length or "",
                      "year": year or "", "album": album or "", "added": added or None})

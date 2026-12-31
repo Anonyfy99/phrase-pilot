@@ -24,21 +24,20 @@
   bridge.py undo-many        `undo` for {"paths"} from stdin
   bridge.py backups          how much space the song backups take, and which are no longer needed
   bridge.py tidy-backups     move the ones no longer needed to the Trash
-  bridge.py copy PATH        write the suggested cues into a COPY in test_copies/ (never the real file)
 
 Only `write`, `undo`, `write-many` and `undo-many` change a song. Only `export-set` writes to Serato's library, and only a new crate file.
 """
 import json
+import multiprocessing
 import os
 import shutil
 import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
+from dj_app.places import DATA
 
-APP_CUES = HERE / "results/app_cues.json"       # keyed by full path
+APP_CUES = DATA / "results/app_cues.json"       # keyed by full path
 SF_DATALESS = 0x40000000  # macOS flag: contents are in iCloud, not on this disk
 
 
@@ -429,16 +428,6 @@ def remove_key():
     ai.remove()
 
 
-def copy_cues(path):
-    from dj_app.cues import write_cues_to_copy
-    track = pick(load_tracks(), path)
-    result = analyze_track(path)
-    dest_dir = HERE / "test_copies"
-    dest_dir.mkdir(exist_ok=True)
-    dst = write_cues_to_copy(track["local"], dest_dir / track["name"], result["cues"])
-    return {"copy": str(dst), "cues": result["cues"]}
-
-
 def main():
     cmd, args = sys.argv[1], sys.argv[2:]
     try:
@@ -447,11 +436,12 @@ def main():
                "write-many": write_many, "undo-many": undo_many, "sets": sets, "mark": mark, "belongs": belongs,
                "save-set": save_set, "delete-set": delete_set, "export-set": export_set,
                "draft-set": draft_set, "ai": ai_state, "check-key": check_key, "save-key": save_key, "remove-key": remove_key,
-               "backups": backups, "tidy-backups": tidy_backups, "copy": copy_cues}[cmd](*args)
+               "backups": backups, "tidy-backups": tidy_backups}[cmd](*args)
     except Exception as e:
         sys.exit(str(e) or type(e).__name__)
     json.dump(out, sys.stdout)
 
 
 if __name__ == "__main__":
+    multiprocessing.freeze_support()  # in the installed app, helper processes start here too
     main()

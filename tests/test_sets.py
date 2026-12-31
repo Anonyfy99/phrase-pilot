@@ -8,8 +8,9 @@ from unittest import mock
 
 import bridge
 from dj_app import recommend, serato_crate, sets
+from dj_app.places import SERATO
 
-REAL = Path.home() / "Music/_Serato_/Subcrates"
+REAL = SERATO / "Subcrates"
 
 
 def hashes(folder):

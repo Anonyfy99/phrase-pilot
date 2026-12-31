@@ -6,9 +6,10 @@ results/scan.json, so only new or changed files are read again.
 import json
 import os
 from concurrent.futures import ProcessPoolExecutor
-from pathlib import Path
 
-CACHE = Path(__file__).resolve().parent.parent / "results/scan.json"
+from .places import DATA
+
+CACHE = DATA / "results/scan.json"
 
 
 def _measure(path):
@@ -82,7 +83,7 @@ def scan(paths):
             done.update(pool.map(_scan_one, todo, chunksize=4))
     if todo or lengths:
         tmp = CACHE.with_name(f"scan-{os.getpid()}.tmp")
-        CACHE.parent.mkdir(exist_ok=True)
+        CACHE.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(json.dumps(done))
         tmp.replace(CACHE)
     return len(todo) + len(lengths)

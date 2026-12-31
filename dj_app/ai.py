@@ -14,9 +14,11 @@ import urllib.request
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from .places import DATA
+
 SERVICE = os.environ.get("PHRASE_PILOT_KEYCHAIN", "Phrase Pilot Claude key")  # another name for testing
 # which service and model; no secrets
-CHOICE = Path(os.environ.get("PHRASE_PILOT_AI", Path(__file__).resolve().parent.parent / "results" / "ai.json"))
+CHOICE = Path(os.environ.get("PHRASE_PILOT_AI", DATA / "results/ai.json"))
 
 # id: name, address, how its keys start, where to make one. Addresses checked December 2026.
 PROVIDERS = {

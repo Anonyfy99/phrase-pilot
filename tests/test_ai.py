@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from dj_app import ai, plan
-from test_plan import Fake as Claude, song
+from tests.test_plan import Fake as Claude, song
 
 GOOD = "test-good-key-123"
 
