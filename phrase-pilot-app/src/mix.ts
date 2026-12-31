@@ -1,3 +1,4 @@
+import { PROVEN } from "./filter.ts";
 import type { Track } from "./types";
 
 type Song = Pick<Track, "bpm" | "key" | "energy">;
@@ -55,9 +56,9 @@ export function pitchText(m: Mix, a: Song, b: Song) {
   return (Math.abs(pitch) < 0.0005 ? "Same tempo" : `Pitch the next song ${percent(pitch)} to match`) + time;
 }
 
-export type EnergyWish = "any" | "hold" | "build" | "peak" | "cool";
-export type RecFilter = { energy: EnergyWish; key: boolean; bpm: boolean; from: string };
-export const NO_REC: RecFilter = { energy: "any", key: false, bpm: false, from: "" };
+export type EnergyWish = "any" | "hold" | "build" | "peak" | "cool" | "proven";
+export type RecFilter = { energy: EnergyWish; key: boolean; bpm: boolean; clean: boolean; from: string };
+export const NO_REC: RecFilter = { energy: "any", key: false, bpm: false, clean: false, from: "" };
 
 /** `from` is "", "shared", "crate:NAME" or "genre:NAME". Songs missing the information asked for are left out. */
 export function fits(a: Track, b: Track, shared: string[], f: RecFilter, inside: (crate: string, path: string) => boolean) {
@@ -66,6 +67,8 @@ export function fits(a: Track, b: Track, shared: string[], f: RecFilter, inside:
   if (f.energy === "build" && (d === null || d < 1 || d > 3)) return false;
   if (f.energy === "peak" && (b.energy ?? 0) < 9) return false;
   if (f.energy === "cool" && (d === null || d >= 0)) return false;
+  if (f.energy === "proven" && b.plays < PROVEN) return false;
+  if (f.clean && b.label !== "clean") return false;
   if (f.key && m.key.fit !== "good") return false;
   if (f.bpm && m.tempo.fit !== "good") return false;
   if (f.from === "shared" && !shared.length) return false;

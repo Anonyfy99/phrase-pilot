@@ -83,7 +83,7 @@ class Draft(WithServer):
         self.draft([{"path": "/1.mp3", "title": "Song 1", "artist": "", "note": "mine"}])
         sent = Fake.seen[0]
         text = sent["system"][1]["text"]
-        self.assertIn("1|Song 1|A/B|100|8A|5|3:20||A", text)
+        self.assertIn("1|Song 1|A/B|100|8A|5|3:20||||A", text)
         self.assertNotIn(".mp3", json.dumps(sent))  # file paths stay on this Mac
         self.assertNotIn("Song 3", text)
         self.assertIn("1 (DJ's note: mine)", sent["messages"][0]["content"])
@@ -113,6 +113,21 @@ class Draft(WithServer):
         self.assertIn("Section 1: Warm-up\n1\n2 (locked)\nSection 2: Throwbacks\n3\n4 (locked)\nSection 3: Close (empty)", sent["messages"][0]["content"])
         self.assertIn("section", sent["output_config"]["format"]["schema"]["properties"]["songs"]["items"]["required"])
         self.assertNotIn("section", plan.SCHEMA["properties"]["songs"]["items"]["required"])
+
+    def test_history_clean_only_and_icloud(self):
+        rows = [song(1, year="2016-02-01", plays=12, label="dirty"), song(2, label="clean"), song(3), song(4, status="cloud", label="clean"), song(5)]
+        link = {"provider": "anthropic", "name": "Claude", "key": "sk-ant-test-good-key"}
+        self.answer(1)
+        self.draft(rows=rows)
+        text = Fake.seen[0]["system"][1]["text"]
+        self.assertIn("|3:20||2016|12", text)
+        self.assertNotIn("Song 4", text)  # only in iCloud, so it can't be played
+        mine = [{"path": "/5.mp3", "title": "", "artist": "", "note": ""}]
+        plan.draft("x", 90, mine, rows, {}, link, (), True)
+        text = Fake.seen[1]["system"][1]["text"]
+        self.assertEqual([n for n in range(1, 6) if f"Song {n}" in text], [2, 5])  # the clean one, and yours
+        with self.assertRaisesRegex(ValueError, "marked clean"):
+            plan.draft("x", 90, [], [song(1)], {}, link, (), True)
 
     def test_problems_are_explained(self):
         self.answer(1)

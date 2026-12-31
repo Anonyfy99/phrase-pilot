@@ -1,7 +1,8 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Waveform, { loadMedia, type Mark, type Media } from "./Waveform";
 import { CUE_COLORS, planSong, trust, type Edits, type SongPlan } from "./cues";
+import { MixOuts } from "./MixOuts";
 import { clock } from "./mix";
 import { freeKey, Icon, Slow, usePersist } from "./ui";
 import type { Player } from "./player";
@@ -203,14 +204,15 @@ const Row = memo(function Row({ item, track, state, plan, open, busy, player, at
           : failed ? <p className="error">{failed}</p> : <div className="wave loading" aria-label="Reading the audio" />}
         {!!plan?.cues.length && !state?.added && <div className="suggested">
           {plan.cues.map((c) => (
-            <div className="cue" key={c.name}>
+            <Fragment key={c.name}><div className="cue">
               <input type="checkbox" aria-label={`Use ${c.name}`} checked={c.on} disabled={c.taken || busy} onChange={(e) => onEdit(path, c.name, { on: e.target.checked })} />
               <button className="name" disabled={!playable} onClick={() => play(c.ms)}><i style={{ background: CUE_COLORS[c.name] }} />{c.name}
                 <small>{c.taken ? "saved" : trust(c.name)}</small></button>
               <button className="nudge" disabled={c.taken || busy} aria-label={`Move ${c.name} back one bar`} title="Back one bar" onClick={() => nudge(c.name, c.ms, -1)}>−</button>
               <time>{clock(c.ms / 1000)}</time>
               <button className="nudge" disabled={c.taken || busy} aria-label={`Move ${c.name} forward one bar`} title="Forward one bar" onClick={() => nudge(c.name, c.ms, 1)}>+</button>
-            </div>))}
+            </div>
+            {c.name === "MIX OUT" && !c.taken && <MixOuts outs={track?.analysis?.outs} ms={c.ms} disabled={busy} onPick={(ms) => { onEdit(path, c.name, { ms, on: true }); play(ms); }} />}</Fragment>))}
         </div>}
       </div>}
     </div>

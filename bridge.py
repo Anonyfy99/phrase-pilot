@@ -99,11 +99,29 @@ def load_crates(unreadable=None):
     return out
 
 
+def play_counts(tracks):
+    """({song base: sessions it was played in}, {path: {song base: sessions it came right after that path}})"""
+    from dj_app.now_playing import history
+    plays, after = history()
+    base = {t["path"]: t["base"] for t in tracks}
+    count = {}
+    for path, sessions in plays.items():
+        if path in base:
+            count.setdefault(base[path], set()).update(sessions)
+    follows = {}
+    for path, nexts in after.items():
+        for other, sessions in nexts.items():
+            if path in base and other in base:
+                follows.setdefault(base[path], {}).setdefault(base[other], set()).update(sessions)
+    return {b: len(s) for b, s in count.items()}, {a: {b: len(s) for b, s in n.items()} for a, n in follows.items()}
+
+
 def library():
-    from dj_app import energy
+    from dj_app import energy, marks
     from dj_app.cues import VERSION
     tracks, saved, scanned = load_tracks(), read_json(APP_CUES), energy.load()
-    level = energy.levels(scanned)
+    level, mine, (plays, _) = energy.levels(scanned), marks.load(), play_counts(tracks)
+    rated = {t["base"]: mine[t["path"]]["energy"] for t in tracks if mine.get(t["path"], {}).get("energy")}
     rows = []
     for t in tracks:
         cues = saved.get(t["path"])
@@ -114,7 +132,9 @@ def library():
             "path": t["path"], "title": t["title"], "artist": t["artist"], "genre": t["genre"], "bpm": t["bpm"],
             "key": "%d%s" % t["camelot"] if t["camelot"] else None, "seconds": seconds(t["length"]) or scanned.get(t["path"], {}).get("seconds") or None,
             "year": t["year"] if t["year"][:4].isdigit() and t["year"][:4] != "1970" else "", "album": t["album"], "added": t["added"],
-            "status": t["status"], "analysis": cues, "song": t["song"], "base": t["base"], "energy": level.get(t["path"]),
+            "status": t["status"], "analysis": cues, "song": t["song"], "base": t["base"], "energy": rated.get(t["base"]) or level.get(t["path"]),
+            "rated": t["base"] in rated, "plays": plays.get(t["base"], 0), "label": mine.get(t["path"], {}).get("label") or t["label"],
+            "checked": "label" in mine.get(t["path"], {}),
             "cues": t["cues"], "file": t["name"]})
     damaged = []
     return {"tracks": rows, "crates": load_crates(damaged), "damaged": damaged}
@@ -137,12 +157,14 @@ def scan():
 
 
 def matches(seed, tracks, played=()):
-    """Every playable song, best match first, with the crates it shares with `seed`."""
+    """Every playable song, best match first, with the crates it shares with `seed` and how often it came next."""
     from dj_app import energy
     from dj_app.recommend import recommend
+    plays, after = play_counts(tracks)
+    follows = after.get(seed["base"], {})
     playable = [t for t in tracks if t["status"] != "missing"]
-    found = recommend(seed, playable, load_crates(), energy.levels(energy.load()), played=played, top=None)
-    return [{"path": m["track"]["path"], "crates": m["crates"]} for m in found]
+    found = recommend(seed, playable, load_crates(), energy.levels(energy.load()), played=played, top=None, plays=plays)
+    return [{"path": m["track"]["path"], "crates": m["crates"], "after": follows.get(m["track"]["base"], 0)} for m in found]
 
 
 def detail(path):
@@ -315,9 +337,15 @@ def live():
     by_path = {t["path"]: t for t in tracks}
     seed = by_path.get(current["path"]) or {
         "path": current["path"], "bpm": current["bpm"], "camelot": parse_key(current["key"]),
-        "base": song_id(current["title"], current["artist"])[0]}
+        "base": song_id(current["title"], current["artist"])}
     played = {by_path[p]["base"] for p in (*state["played"], *(d["path"] for d in state["decks"])) if p in by_path}
     return {"id": current["id"], "matches": matches(seed, tracks, played)}
+
+
+def mark():
+    """Saves what you decided about songs: {"paths", "energy" and/or "label"} from stdin."""
+    from dj_app import marks
+    marks.save(**json.load(sys.stdin))
 
 
 def sets():
@@ -351,7 +379,8 @@ def export_set(set_id):
 def draft_set():
     from dj_app import ai, plan
     ask, lib = json.load(sys.stdin), library()
-    return plan.draft(ask["prompt"], int(ask["seconds"]), ask["items"], lib["tracks"], lib["crates"], ai.load(), ask.get("sections") or [])
+    return plan.draft(ask["prompt"], int(ask["seconds"]), ask["items"], lib["tracks"], lib["crates"], ai.load(), ask.get("sections") or [],
+                      bool(ask.get("clean")))
 
 
 def ai_state():
@@ -389,7 +418,7 @@ def main():
     try:
         out = {"library": library, "scan": scan, "detail": detail, "media": media, "analyze": analyze_track, "now": now, "live": live,
                "write": write_cues, "undo": undo_cues, "cue-state": cue_state, "analyze-many": analyze_many,
-               "write-many": write_many, "undo-many": undo_many, "sets": sets,
+               "write-many": write_many, "undo-many": undo_many, "sets": sets, "mark": mark,
                "save-set": save_set, "delete-set": delete_set, "export-set": export_set,
                "draft-set": draft_set, "ai": ai_state, "check-key": check_key, "save-key": save_key, "remove-key": remove_key,
                "backups": backups, "tidy-backups": tidy_backups, "copy": copy_cues}[cmd](*args)

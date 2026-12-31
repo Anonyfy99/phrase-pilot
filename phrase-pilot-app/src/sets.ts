@@ -1,7 +1,7 @@
 import type { DjSet, SetItem, SetSection, Track } from "./types";
 
-export const newSet = (name: string, seconds = 90): DjSet =>
-  ({ id: crypto.randomUUID(), name, created: Date.now(), seconds, items: [] });
+export const newSet = (name: string, seconds = 90, clean = false): DjSet =>
+  ({ id: crypto.randomUUID(), name, created: Date.now(), seconds, items: [], ...(clean ? { clean } : {}) });
 
 /** Moves one item so that it ends up at index `to`. */
 export function move<T>(list: T[], from: number, to: number): T[] {
@@ -80,6 +80,16 @@ export function freeName(wanted: string, taken: string[]): string {
 /** The position in the set of any version of this song, or -1. */
 export const findSong = (items: SetItem[], t: Track, byPath: Map<string, Track>) =>
   items.findIndex((i) => i.path === t.path || byPath.get(i.path)?.base === t.base);
+
+/** The version to use in a clean-only set: a copy of the same song known to be clean and on this Mac, or the song itself. */
+export const cleanCopy = (t: Track, versions: Map<string, Track[]>): Track =>
+  t.label === "clean" ? t : versions.get(t.base)?.find((v) => v.label === "clean" && v.status === "ok") ?? t;
+
+/** The same set with clean versions where you have them. Places, notes, sections and locks stay. */
+export const swapClean = (items: SetItem[], byPath: Map<string, Track>, versions: Map<string, Track[]>): SetItem[] => items.map((i) => {
+  const t = byPath.get(i.path), c = t && cleanCopy(t, versions);
+  return !c || c === t ? i : { ...i, path: c.path, title: c.title, artist: c.artist };
+});
 
 /** Seconds each song plays: the usual time, or the whole song when it is shorter. */
 export const playTimes = (set: DjSet, byPath: Map<string, Track>) =>

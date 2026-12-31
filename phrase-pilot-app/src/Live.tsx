@@ -21,7 +21,7 @@ export default function Live({ state, error, desk }: { state: LiveState | null; 
   const seed = useMemo<Track | null>(() => known ?? (current ? {
     path: current.path, title: current.title, artist: current.artist, album: "", genre: "", year: "", bpm: current.bpm,
     key: /^\d{1,2}[AB]$/i.test(current.key) ? current.key.toUpperCase() : null,
-    seconds: null, status: "ok", analysis: null, added: null, song: "", base: "", energy: null, cues: 0, file: "" } : null), [known, current?.id]);
+    seconds: null, status: "ok", analysis: null, added: null, song: "", base: "", energy: null, cues: 0, file: "", rated: false, plays: 0, label: "", checked: false } : null), [known, current?.id]);
 
   if (error) return <div className="blank"><h1>Can’t read what Serato is playing</h1><p className="error">{error}</p></div>;
   if (!state) return <div className="blank"><p>Looking for Serato…</p></div>;
@@ -35,7 +35,7 @@ export default function Live({ state, error, desk }: { state: LiveState | null; 
             <button key={d.id} className={`deck ${on ? "on" : ""}`} disabled={!t} onClick={() => desk.onOpen(d.path)}>
               <span className="deck-no">Deck {d.deck}<small>{on ? "Playing" : d.played ? "Also playing" : "Loaded"}</small></span>
               <span className="who"><b>{d.title}</b><small>{d.artist || "Unknown artist"}</small></span>
-              <span className="deck-nums"><b>{bpmText(d.bpm)}</b><b>{t?.key ?? (d.key || "–")}</b><Energy value={t?.energy ?? null} /></span>
+              <span className="deck-nums"><b>{bpmText(d.bpm)}</b><b>{t?.key ?? (d.key || "–")}</b><Energy value={t?.energy ?? null} rated={t?.rated} /></span>
             </button>
           );
         })}

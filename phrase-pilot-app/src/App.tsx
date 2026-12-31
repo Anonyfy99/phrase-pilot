@@ -2,17 +2,20 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { anyFilter, decade, filterTracks, nearMatches, NO_FILTERS, oneCopyEach, searchText, yearOf, type Filters } from "./filter";
-import { NO_REC, type RecFilter } from "./mix";
+import { anyFilter, decade, filterTracks, nearMatches, NO_FILTERS, oneCopyEach, PROVEN, searchText, yearOf, type Filters } from "./filter";
+import { compare, NO_REC, type RecFilter } from "./mix";
 import Inspector from "./Inspector";
 import Live from "./Live";
+import Rate from "./Rate";
+import { ratedCount } from "./rating";
+import { bestPlaces } from "./order";
 import Palette, { type Command } from "./Palette";
 import SetView from "./SetView";
 import Settings, { Shortcuts, type Theme } from "./Settings";
 import Sidebar, { type SmartCrate } from "./Sidebar";
 import TrackTable, { sortTracks, type ColumnId, type Sort } from "./TrackTable";
 import { topGenres, type Desk } from "./Transitions";
-import { arrange, findSong, freeName, insert, landing, newSet } from "./sets";
+import { arrange, cleanCopy, findSong, freeName, insert, landing, newSet } from "./sets";
 import { usePlayer } from "./player";
 import { Dialog, Divider, freeKey, Icon, MenuHost, openMenu, Slow, usePersist, type MenuItem } from "./ui";
 import type { AiState, Analysis, DjSet, Draft, Library, LiveState, SetItem, Track } from "./types";
@@ -48,9 +51,10 @@ export default function App() {
   const [reveal, setReveal] = useState(0);
   const [reviewing, setReviewing] = useState(false);  // cues for a whole set: the song panel would show a second, separate plan
   const [palette, setPalette] = useState(false);
-  const [dialog, setDialog] = useState<"settings" | "keys" | null>(null);
+  const [dialog, setDialog] = useState<"settings" | "keys" | "rate" | null>(null);
   const closeDialog = useCallback(() => setDialog(null), []);
   const [seconds, setSeconds] = usePersist("playTime", 90);
+  const [cleanSets, setCleanSets] = usePersist("cleanSets", false);
   const [liveSide, setLiveSide] = usePersist("liveInspector", false);  // Live has its own list of next songs, so the panel starts closed there
   const [scanning, setScanning] = useState(false);
   const [size, setSize] = useState(innerWidth);
@@ -109,6 +113,11 @@ export default function App() {
     for (const t of lib?.tracks ?? []) { const l = m.get(t.song); if (l) l.push(t); else m.set(t.song, [t]); }
     return m;
   }, [lib]);
+  const versions = useMemo(() => {  // every version of a song: clean, explicit, intro edits
+    const m = new Map<string, Track[]>();
+    for (const t of lib?.tracks ?? []) { const l = m.get(t.base); if (l) l.push(t); else m.set(t.base, [t]); }
+    return m;
+  }, [lib]);
   const counts = useMemo(() => new Map([...crateSets].map(([name, paths]) => {
     const known = [...paths].map((p) => byPath.get(p)).filter((t) => !!t);
     return [name, allCopies ? known.length : new Set(known.map((t) => t.song)).size];
@@ -132,6 +141,17 @@ export default function App() {
   const saveAnalyses = useCallback((found: Record<string, Analysis>) => {
     setLib((l) => l && { ...l, tracks: l.tracks.map((t) => (found[t.path] ? { ...t, analysis: found[t.path] } : t)) });
   }, []);
+
+  /** Your own word on songs. It is kept beside your sets, and the song files are not touched. Null takes it back. */
+  const mark = useCallback((songs: Track[], say: { energy: number | null } | { label: "clean" | "dirty" | null }) => {
+    return invoke<void>("mark", { ask: { paths: songs.map((t) => t.path), ...say } }).then(() => {
+      if ("energy" in say ? say.energy === null : say.label === null) return invoke<Library>("library").then(setLib);  // the original has to be read again
+      const paths = new Set(songs.map((t) => t.path)), bases = new Set(songs.map((t) => t.base));
+      setLib((l) => l && { ...l, tracks: l.tracks.map((t) => "energy" in say ? (bases.has(t.base) ? { ...t, energy: say.energy, rated: true } : t)
+        : paths.has(t.path) ? { ...t, label: say.label!, checked: true } : t) });
+    });
+  }, []);
+  const rate = useCallback((t: Track, energy: number) => mark([t], { energy }), [mark]);
 
   const active = sets.find((s) => s.id === setId);
   const latest = useRef<DjSet | undefined>(undefined);  // up to date even before the next redraw
@@ -170,7 +190,7 @@ export default function App() {
     store(before);
   };
   const createSet = (wanted = "New set") => {
-    const made = newSet(freeName(wanted, allSets.current.map((s) => s.name)), seconds);
+    const made = newSet(freeName(wanted, allSets.current.map((s) => s.name)), seconds, cleanSets);
     setSetId(made.id);
     return made;
   };
@@ -184,7 +204,7 @@ export default function App() {
     report({ since: Date.now() });
     try {
       const r = await invoke<{ name: string; items: SetItem[]; summary: string; cost: number | null; tokens: number | null; dropped: number }>(
-        "draft_set", { ask: { prompt, seconds: from.seconds, items: from.items, sections: from.sections ?? [] } });
+        "draft_set", { ask: { prompt, seconds: from.seconds, items: from.items, sections: from.sections ?? [], clean: !!from.clean } });
       const now = allSets.current.find((s) => s.id === from.id);
       if (!now) return;  // deleted meanwhile
       const unnamed = /^New set( \d+)?$/.test(now.name) && r.name;
@@ -208,7 +228,8 @@ export default function App() {
     let items = target.items;
     let at = !section && view === "set" && target.id === setId ? items.findIndex((i) => i.path === selected) + 1 : 0;
     const end = section ?? landing(target, part);
-    for (const t of songs) {
+    for (const song of songs) {
+      const t = target.clean ? cleanCopy(song, versions) : song;
       if (findSong(items, t, byPath) >= 0) continue;
       items = at ? insert(items, t, at) : insert(items, t, items.length, end);
       if (at) at++;
@@ -220,7 +241,7 @@ export default function App() {
   const startSet = (songs: Track[], name?: string) => {
     const made = createSet(name);
     let items: SetItem[] = [];
-    for (const t of songs) if (findSong(items, t, byPath) < 0) items = insert(items, t, items.length);
+    for (const song of songs) { const t = made.clean ? cleanCopy(song, versions) : song; if (findSong(items, t, byPath) < 0) items = insert(items, t, items.length); }
     store({ ...made, items });
     setView("set");
   };
@@ -230,6 +251,22 @@ export default function App() {
     return s;
   }, [active?.items, byPath]);
   const inSet = useCallback((t: Track) => have.has(t.path) || have.has(t.base), [have]);
+  const setTracks = useMemo(() => active?.items.map((i) => byPath.get(i.path)), [active?.items, byPath]);
+  const chosen = selected ? byPath.get(selected) : undefined;
+  /** Where the selected song would fit in the open set. */
+  const places = useMemo(() => {
+    if (!active || !chosen || !setTracks || setTracks.length < 2 || inSet(chosen)) return [];
+    const t = active.clean ? cleanCopy(chosen, versions) : chosen, { items } = active;
+    return bestPlaces(setTracks, t).map((at) => {
+      const [a, b] = [setTracks[at - 1], setTracks[at]];
+      return { at, label: at ? `after ${items[at - 1].title}` : `first, before ${items[0].title}`,
+        how: [a && `${compare(a, t).technique} in`, b && `${compare(t, b).technique.toLowerCase()} into ${items[at].title}`].filter(Boolean).join(", ") };
+    });
+  }, [active, chosen, setTracks, inSet, versions]);
+  const placeSong = (at: number) => {
+    if (!active || !chosen) return;
+    changeSet(active, { items: insert(active.items, active.clean ? cleanCopy(chosen, versions) : chosen, at, active.items[at ? at - 1 : 0]?.section) });
+  };
   const setName = active?.name ?? "a new set";
 
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
@@ -256,6 +293,10 @@ export default function App() {
       { label: one && inSet(t) ? `Already in ${setName}` : `Add to ${setName}`, keys: "↩", disabled: many.every(inSet), run: () => addSongs(many) },
       ...sets.filter((s) => s.id !== setId).slice(0, 6).map((s) => ({ label: `Add to ${s.name}`, run: () => addSongs(many, s) })),
       { label: one ? "New set starting with this" : "New set from these", run: () => startSet(many) },
+      "-", { head: "Version" },
+      ...([["clean", "Mark as clean"], ["dirty", "Mark as explicit"]] as const).map(([label, text]) => ({ label: text, checked: many.every((x) => x.label === label),
+        run: () => { mark(many, { label }).catch((x) => setLoadError(`Couldn’t save that: ${x}`)); } })),
+      ...(many.some((x) => x.checked) ? [{ label: "Go by the name again", run: () => { mark(many, { label: null }).catch((x) => setLoadError(`Couldn’t save that: ${x}`)); } }] : []),
       ...(one ? ["-" as const,
         { label: compared === t.path ? "Stop comparing" : "Compare with this song", keys: "C", run: () => toggleCompare(t.path) },
         { label: `More by ${t.artist}`, disabled: !t.artist, run: () => { goCrate(null); setFilters({ ...NO_FILTERS, text: t.artist }); } },
@@ -328,6 +369,7 @@ export default function App() {
     { group: "Actions", label: allCopies ? "Show one copy of each song" : "Show every copy", run: () => setAllCopies(!allCopies) },
     { group: "Actions", label: "Read the library again", keys: "⌘R", run: load },
     { group: "Actions", label: "Settings…", keys: "⌘,", run: () => setDialog("settings") },
+    { group: "Actions", label: "Rate energy by ear…", run: () => setDialog("rate") },
     { group: "Actions", label: "Song backups…", run: () => setDialog("settings") },
     { group: "Actions", label: "Keyboard shortcuts", run: () => setDialog("keys") },
     { group: "Go to", label: "All songs", run: () => { goCrate(null); setFilters(NO_FILTERS); } },
@@ -368,7 +410,7 @@ export default function App() {
         {view === "live" ? <Live state={live} error={liveError} desk={desk} />
         : view === "set" && active ? (
           <SetView key={active.id} theme={look} onAnalyses={saveAnalyses} onReload={load} onReviewing={setReviewing} set={active} byPath={byPath} selected={selected} onSelect={setSelected} onMenu={songMenu} player={player}
-            onChange={(patch) => changeSet(active, patch)} onDuplicate={() => duplicateSet(active)} onDelete={() => deleteSet(active.id)} crates={crateNames.filter((c) => counts.get(c))}
+            onChange={(patch) => changeSet(active, patch)} versions={versions} onDuplicate={() => duplicateSet(active)} onDelete={() => deleteSet(active.id)} crates={crateNames.filter((c) => counts.get(c))}
             onFill={(name, section) => addSongs(oneCopyEach(lib.crates[name].map((p) => byPath.get(p)).filter((t) => !!t)), active, section)}
             target={landing(active, part)} onTarget={setPart}
             onUndo={past[active.id]?.length ? () => undoSet(active.id) : null} flush={() => saving.current}
@@ -389,6 +431,10 @@ export default function App() {
               <option value="">Any year</option>
               <optgroup label="Decade">{[...new Set(years.map(decade))].map((d) => <option key={d} value={d}>{d}</option>)}</optgroup>
               <optgroup label="Year">{years.map((y) => <option key={y} value={y}>{y}</option>)}</optgroup><option value="none">No year in the file</option></select>
+            <select className={filters.version ? "set" : ""} aria-label="Clean or explicit" value={filters.version} onChange={(e) => set({ version: e.target.value as Filters["version"] })}>
+              <option value="">Any version</option><option value="clean">Clean</option><option value="dirty">Explicit</option><option value="unknown">Not known</option></select>
+            <select className={filters.plays ? "set" : ""} aria-label="How often you played it" value={filters.plays} onChange={(e) => set({ plays: e.target.value as Filters["plays"] })}>
+              <option value="">Any plays</option><option value="proven">Proven ({PROVEN}+ sessions)</option><option value="some">Played before</option><option value="none">Never played</option></select>
             {filtered && naming === null && <><button className="link" onClick={() => setFilters(NO_FILTERS)}>Clear</button>
               {!smartOn && <button className="link" title="Keep these filters in the sidebar" onClick={() => setNaming("")}>Save</button>}</>}
             {naming !== null && <form onSubmit={(e) => {
@@ -421,7 +467,8 @@ export default function App() {
         <Divider side="right" label="Inspector width" width={room} onWidth={setSideWidth} {...INSPECTOR} />
         <aside aria-label="Selected song">
           {track ? <Inspector key={track.path} track={track} desk={desk} copies={copies.get(track.song) ?? []} hideSet={view === "set"} hideNext={view === "live"} theme={look}
-              comparing={compared === track.path} onCompare={() => toggleCompare(track.path)} onMenu={songMenu} onSelect={setSelected} onAnalysis={saveAnalysis} />
+              comparing={compared === track.path} onCompare={() => toggleCompare(track.path)} onMenu={songMenu} onSelect={setSelected} onAnalysis={saveAnalysis}
+              onRate={(energy) => { mark([track], { energy }).catch((e) => setLoadError(`Couldn’t save that: ${e}`)); }} places={view === "live" ? [] : places} onPlace={placeSong} />
             : <div className="blank"><p>Select a song to hear it, plan its cues and see what mixes after it.</p>
               <p>To start a set, press ⌘N, or right-click a crate and choose “Make a set from this crate”.</p>
               <Shortcuts /></div>}
@@ -429,7 +476,8 @@ export default function App() {
       </>}
       <MenuHost />
       {dialog === "settings" && <Settings onClose={closeDialog} theme={theme} onTheme={setTheme} height={height} onHeight={setHeight} allCopies={allCopies} onAllCopies={setAllCopies}
-        seconds={seconds} onSeconds={setSeconds} ai={ai} onAi={(connected) => setAi((a) => ({ ...a, connected }))} />}
+        seconds={seconds} onSeconds={setSeconds} clean={cleanSets} onClean={setCleanSets} rated={ratedCount(lib.tracks)} onRate={() => setDialog("rate")} ai={ai} onAi={(connected) => setAi((a) => ({ ...a, connected }))} />}
+      {dialog === "rate" && <Rate tracks={lib.tracks} player={player} onRate={rate} onClose={closeDialog} />}
       {dialog === "keys" && <Dialog title="Keyboard shortcuts" onClose={closeDialog}><Shortcuts all /></Dialog>}
       {palette && <Palette commands={commands} tracks={[...copies.values()].map((l) => l[0])} onSong={goSong} onClose={() => setPalette(false)} />}
     </div>

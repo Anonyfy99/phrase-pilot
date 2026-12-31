@@ -4,13 +4,16 @@ export type Filters = {
   energy: [number, number]; cues: "" | "yes" | "no";
   /** "2016", "2010s", or "none" for files without a year. */
   year: string;
+  version: "" | "clean" | "dirty" | "unknown"; plays: "" | "proven" | "some" | "none";
 };
+/** Sessions a song has to be played in to count as one you rely on. */
+export const PROVEN = 3;
 export type Searchable = {
   path: string; title: string; artist: string; genre: string; file: string; bpm: number; key: string | null; song: string;
-  energy: number | null; cues: number; year?: string;
+  energy: number | null; cues: number; year?: string; label?: string; plays?: number;
 };
 
-export const NO_FILTERS: Filters = { text: "", min: "", max: "", key: "", energy: [0, 0], cues: "", year: "" };
+export const NO_FILTERS: Filters = { text: "", min: "", max: "", key: "", energy: [0, 0], cues: "", year: "", version: "", plays: "" };
 
 /** The year in the file, or null. 1970 is what software writes when it doesn't know. */
 export function yearOf({ year }: { year?: string }): number | null {
@@ -106,6 +109,8 @@ export function filterTracks<T extends Searchable>(tracks: T[], f: Filters, text
   return tracks.filter((t) =>
     (near ? near.has(t.path) : words.every((has) => has(text.get(t.path) ?? ""))) &&
     fitsYear(t, f.year) &&
+    (!f.version || (t.label || "unknown") === f.version) &&
+    (!f.plays || (f.plays === "none" ? !t.plays : (t.plays ?? 0) >= (f.plays === "proven" ? PROVEN : 1))) &&
     tempoFit(t.bpm, f.min, f.max) > 0 &&
     (!f.key || keysMatch(f.key, t.key)) &&
     (!f.energy[0] || (t.energy !== null && t.energy >= f.energy[0] && t.energy <= f.energy[1])) &&
@@ -118,7 +123,7 @@ export function oneCopyEach<T extends Searchable>(tracks: T[]): T[] {
   return tracks.filter((t) => !seen.has(t.song) && seen.add(t.song));
 }
 
-export const anyFilter = (f: Filters) => !!(f.text || f.min || f.max || f.key || f.energy[0] || f.cues || f.year);
+export const anyFilter = (f: Filters) => !!(f.text || f.min || f.max || f.key || f.energy[0] || f.cues || f.year || f.version || f.plays);
 
 export type Crate = { label: string; name: string; real: boolean; children: Crate[] };
 

@@ -37,6 +37,18 @@ function wanted(songs: Song[], shape: Shape, last: boolean): number[] | null {
   });
 }
 
+/** Where a song adds the least roughness: `at` other songs come before it. Best first; places needing a tempo cut only if there is nothing else. */
+export function bestPlaces(songs: Song[], t: NonNullable<Song>, top = 3): number[] {
+  if (!(t.bpm > 0)) return [];
+  const all = Array.from({ length: songs.length + 1 }, (_, at) => {
+    const near = [at > 0 && compare(songs[at - 1] ?? BLANK, t), at < songs.length && compare(t, songs[at] ?? BLANK)];
+    return { at, cut: near.some((m) => m && m.cut), cost: (at ? rough(songs[at - 1], t) : 0) + (at < songs.length ? rough(t, songs[at]) : 0)
+      - (at && at < songs.length ? rough(songs[at - 1], songs[at]) : 0) };
+  }).sort((a, b) => a.cost - b.cost || a.at - b.at);
+  const easy = all.filter((p) => !p.cut);
+  return (easy.length ? easy : all).slice(0, top).map((p) => p.at);
+}
+
 /** What Reorder has to respect: the section each place belongs to, and the places whose song must stay. */
 export type Limits = { group?: string[]; fixed?: boolean[] };
 
