@@ -164,14 +164,3 @@ def analyze(path):
     cues = [(name, at(k)) for name, k in sorted(found.items(), key=lambda c: c[1])]
     return {"v": VERSION, "bpm": round(float(grid[-1][1]), 2), "bar_ms": 240000 / float(grid[-1][1]), "cues": cues,
             "outs": [at(k) for k in outs]}
-
-
-def write_cues_to_copy(src, dst, cues):
-    """Copy `src` to `dst` and add the cues to the copy. Never touches `src`."""
-    import shutil
-    from .serato_write import add_cues
-    dst = Path(dst)
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(src, dst)
-    add_cues(dst, cues)
-    return dst

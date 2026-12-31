@@ -1,13 +1,24 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use tauri::menu::{AboutMetadata, HELP_SUBMENU_ID, Menu, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
 use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
-/// The Phrase-Pilot folder (two levels above src-tauri), fixed at compile time.
-/// This is a development setup: a distributable build would need Python bundled.
-fn project_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+/// The program that does the work on songs, and the script to give it, if it needs one.
+struct Backend {
+    program: PathBuf,
+    script: Option<PathBuf>,
+}
+static BACKEND: OnceLock<Backend> = OnceLock::new();
+
+/// A release build carries its own copy of the Python side (see backend.spec). A debug build runs the project's.
+fn find_backend(app: &AppHandle) -> tauri::Result<Backend> {
+    if cfg!(debug_assertions) {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        return Ok(Backend { program: root.join(".venv/bin/python"), script: Some(root.join("bridge.py")) });
+    }
+    Ok(Backend { program: app.path().resource_dir()?.join("backend/phrase-pilot-backend"), script: None })
 }
 
 /// Runs one bridge.py command off the UI thread and returns its JSON output.
@@ -18,30 +29,36 @@ async fn bridge(args: Vec<String>) -> Result<serde_json::Value, String> {
 /// The same, with `input` on stdin: for a key, which must not appear on a command line, and for long text.
 async fn bridge_with(args: Vec<String>, input: String) -> Result<serde_json::Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let root = project_root();
-        let mut child = Command::new(root.join(".venv/bin/python"))
-            .arg(root.join("bridge.py"))
+        let backend = BACKEND.get().ok_or("Phrase Pilot is still starting.")?;
+        let mut child = Command::new(&backend.program)
+            .args(&backend.script)
             .args(&args)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("Could not start Python: {e}"))?;
+            .map_err(|e| format!("Phrase Pilot couldn’t start its song reader: {e}"))?;
         // Commands that take no input may exit without reading it, so a failed write is not an error.
         let _ = child.stdin.take().map(|mut pipe| pipe.write_all(input.as_bytes()));
         let out = child.wait_with_output().map_err(|e| e.to_string())?;
         if !out.status.success() {
             return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
         }
-        serde_json::from_slice(&out.stdout).map_err(|e| format!("Unexpected Python output: {e}"))
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("Unexpected answer from the song reader: {e}"))
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-async fn library() -> Result<serde_json::Value, String> {
-    bridge(vec!["library".into()]).await
+async fn library(app: AppHandle) -> Result<serde_json::Value, String> {
+    let found = bridge(vec!["library".into()]).await?;
+    // The window may play the songs in the library, and no other file.
+    let scope = app.asset_protocol_scope();
+    for path in found["tracks"].as_array().into_iter().flatten().filter_map(|t| t["path"].as_str()) {
+        let _ = scope.allow_file(path);
+    }
+    Ok(found)
 }
 
 #[tauri::command]
@@ -229,6 +246,10 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build()) // reopens where it was left
+        .setup(|app| {
+            let _ = BACKEND.set(find_backend(app.handle())?);
+            Ok(())
+        })
         .menu(menus)
         .on_menu_event(|app, event| {
             let _ = app.emit("menu", event.id().as_ref());

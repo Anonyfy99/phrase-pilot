@@ -1,12 +1,35 @@
-# personal data and songs
-results/
-backups/
-test_copies/
+# your own data: sets, ratings, song backups and what was measured from your songs
+/sets/
+/backups/
+/results/
+/test_copies/
+/private/
+/design/
+# any music, library or play history
 *.mp3
+*.m4a
+*.mp4
+*.aac
+*.aif
+*.aiff
+*.wav
+*.flac
+*.ogg
+*.crate
+*.sqlite*
+database V2
+_Serato_/
+# keys and settings
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.cer
+*.mobileprovision
 # environments and builds
 .venv/
 __pycache__/
+/build/
+/dist/
 .DS_Store
-# your saved sets
-sets/
-design/

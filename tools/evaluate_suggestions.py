@@ -1,17 +1,19 @@
 """Check the suggestions against real sets: how often is the song you played next in the top 10 or 25?
 
 Weights are compared on your earlier sessions; the chosen ones are then scored once on later sessions.
-Read-only.  Usage: .venv/bin/python evaluate_suggestions.py
+Read-only.  Usage: .venv/bin/python tools/evaluate_suggestions.py
 """
 import os
 import sqlite3
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import bridge
 from dj_app import recommend as rec
 from dj_app.now_playing import history
-
-DB = Path.home() / "Library/Application Support/Serato/Library/master.sqlite"
+from dj_app.places import HISTORY as DB, SERATO
 
 
 def transitions(by_path):
@@ -64,6 +66,6 @@ if __name__ == "__main__":
         print("earlier, play weight", w, score(early[::3], tracks, everything, plays), "later", score(late, tracks, everything, plays))
     rec.PLAY_WEIGHT = 0.4
     print("LATER, in the app's setting", chosen, "top 10 / top 25 %:", score(late, tracks, everything, plays))
-    born = {f.stem.replace("%%", " / "): os.stat(f).st_birthtime for f in (Path.home() / "Music/_Serato_/Subcrates").glob("*.crate")}
+    born = {f.stem.replace("%%", " / "): os.stat(f).st_birthtime for f in (SERATO / "Subcrates").glob("*.crate")}
     old = lambda start: {n: p for n, p in crates.items() if born.get(n, 0) < start - 86400}
     print("LATER, only crates made over a day before each set:", score(late, tracks, old, plays))

@@ -7,16 +7,20 @@ Needs scikit-learn. Features are cached in results/cue_features.pkl.
 import json
 import pickle
 import re
+import sys
 import zlib
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from dj_app.cues import MODEL, candidates, features, read_grid, score
+from dj_app.places import DATA
 
 LABELS = {"START": {"S", "START"}, "MIX OUT": {"END 8", "E 8"}}
-CACHE = Path(__file__).parent / "results/cue_features.pkl"
+CACHE = DATA / "results/cue_features.pkl"
 
 
 def example(track):

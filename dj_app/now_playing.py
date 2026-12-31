@@ -3,13 +3,13 @@
 Serato adds a history row when a track is loaded on a deck and fills in end_time when it leaves the deck.
 Standard library only, because the app calls this every few seconds.
 """
-import os
 import sqlite3
 from collections import defaultdict
 from pathlib import Path
 
-DB = Path.home() / "Library/Application Support/Serato/Library/master.sqlite"
-TEST_DB = os.environ.get("PHRASE_PILOT_TEST_HISTORY")  # for testing without Serato
+from .places import DEMO_HISTORY, HISTORY
+
+DB = HISTORY
 
 
 def _connect(db):
@@ -30,7 +30,7 @@ def history(db=None):
     A play counts once a session and only when it stayed on the deck for 45 seconds. Empty when Serato keeps no
     history here: suggestions work without it.
     """
-    db = db or TEST_DB or DB
+    db = db or DB
     plays, after = defaultdict(set), defaultdict(lambda: defaultdict(set))
     if not Path(db).exists():
         return plays, after
@@ -57,10 +57,10 @@ def history(db=None):
 
 def now_playing(db=None, running=None):
     """{"running", "decks": [newest first: {id, path, title, artist, bpm, key, deck, started, played}], "played": [paths]}"""
-    db = db or TEST_DB or DB
+    db = db or DB
     if running is None:
         from .serato_write import serato_running
-        running = bool(TEST_DB) or serato_running()
+        running = DEMO_HISTORY or serato_running()
     if not running:
         return {"running": False, "decks": [], "played": []}
     if not Path(db).exists():
