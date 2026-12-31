@@ -8,12 +8,12 @@ export type Place = { view: "library" | "live" | "set"; crate: string | null };
 
 /** Everything you can open: the library, live view, sets, saved filters and Serato's crates. */
 export default function Sidebar({ place, crates, counts, total, sets, setId, smart, smartOn, live, readAt, reading, problem,
-  onAll, onLive, onCrate, onSet, onNewSet, onSmart, onSmartRemove, onDropSet, onCrateToSet, onReload }: {
+  onAll, onLive, onCrate, onSet, onNewSet, onSmart, onSmartRemove, onDropSet, onDuplicate, onCrateToSet, onReload }: {
   place: Place; crates: string[]; counts: Map<string, number>; total: number; sets: DjSet[]; setId: string | null;
   smart: SmartCrate[]; smartOn: string | null; live: LiveState | null; readAt: number; reading: string; problem: string;
   onAll: () => void; onLive: () => void; onCrate: (name: string) => void; onSet: (id: string) => void; onNewSet: () => void;
   onSmart: (s: SmartCrate) => void; onSmartRemove: (name: string) => void; onDropSet: (id: string | null, paths: string[]) => void;
-  onCrateToSet: (name: string) => void; onReload: () => void;
+  onDuplicate: (s: DjSet) => void; onCrateToSet: (name: string) => void; onReload: () => void;
 }) {
   const [find, setFind] = useState("");
   const [closed, setClosed] = usePersist<string[]>("closedCrates", []);
@@ -77,7 +77,8 @@ export default function Sidebar({ place, crates, counts, total, sets, setId, sma
       <div className="nav-scroll">
         <h2>Sets<button aria-label="New set" title="New set" onClick={onNewSet} className={over === "new" ? "over" : ""} {...drop(null)}><Icon name="plus" /></button></h2>
         {sets.map((s) => (
-          <div key={s.id} className={`nav-row ${place.view === "set" && s.id === setId ? "on" : ""} ${over === s.id ? "over" : ""}`} {...drop(s.id)}>
+          <div key={s.id} className={`nav-row ${place.view === "set" && s.id === setId ? "on" : ""} ${over === s.id ? "over" : ""}`} {...drop(s.id)}
+            onContextMenu={(e) => openMenu(e, () => [{ label: "Open", run: () => onSet(s.id) }, { label: "Duplicate", run: () => onDuplicate(s) }])}>
             <button title={s.id === setId ? `${s.name}. Enter adds songs here.` : s.name} onClick={() => onSet(s.id)}>
               <Icon name="set" /><span>{s.name}</span>{s.id === setId && <i className="target" aria-label="Songs are added here" />}<em>{s.items.length}</em></button>
           </div>

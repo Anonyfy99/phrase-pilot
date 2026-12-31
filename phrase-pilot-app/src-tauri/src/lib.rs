@@ -1,6 +1,8 @@
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use tauri::menu::{AboutMetadata, HELP_SUBMENU_ID, Menu, MenuItem, PredefinedMenuItem, Submenu, WINDOW_SUBMENU_ID};
+use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
 /// The Phrase-Pilot folder (two levels above src-tauri), fixed at compile time.
 /// This is a development setup: a distributable build would need Python bundled.
@@ -158,15 +160,73 @@ async fn analyze(path: String) -> Result<serde_json::Value, String> {
     bridge(vec!["analyze".into(), path]).await
 }
 
+/// Menu items that only work when a set is there to act on.
+struct SetItems {
+    duplicate: MenuItem<Wry>,
+    undo: MenuItem<Wry>,
+}
+
+#[tauri::command]
+fn menu_state(items: State<SetItems>, set: bool, undo: bool) -> Result<(), String> {
+    items.duplicate.set_enabled(set).map_err(|e| e.to_string())?;
+    items.undo.set_enabled(undo).map_err(|e| e.to_string())
+}
+
+/// The Mac menu bar. Our own items send their id to the window, which does the work (`command` in App.tsx).
+fn menus(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let own = |id: &str, text: &str, keys: Option<&str>| MenuItem::with_id(app, id, text, true, keys);
+    let line = || PredefinedMenuItem::separator(app);
+    let info = app.package_info();
+    let about = AboutMetadata { name: Some("Phrase Pilot".into()), version: Some(info.version.to_string()), ..Default::default() };
+    let duplicate = MenuItem::with_id(app, "duplicate-set", "Duplicate Set", false, Some("Cmd+D"))?;
+    let undo = MenuItem::with_id(app, "undo-set", "Undo Last Set Change", false, None::<&str>)?;
+    let menu = Menu::with_items(app, &[
+        &Submenu::with_items(app, "Phrase Pilot", true, &[
+            &PredefinedMenuItem::about(app, None, Some(about))?,
+            &line()?, &own("settings", "Settings…", Some("Cmd+,"))?,
+            &line()?, &PredefinedMenuItem::services(app, None)?,
+            &line()?, &PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?,
+            &line()?, &PredefinedMenuItem::quit(app, None)?,
+        ])?,
+        &Submenu::with_items(app, "File", true, &[
+            &own("new-set", "New Set", Some("Cmd+N"))?, &duplicate, &undo,
+            &line()?, &own("reload", "Read Library Again", Some("Cmd+R"))?,
+            &line()?, &PredefinedMenuItem::close_window(app, None)?,
+        ])?,
+        &Submenu::with_items(app, "Edit", true, &[
+            &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?,
+            &line()?, &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
+            &line()?, &own("find", "Search Songs", Some("Cmd+F"))?,
+        ])?,
+        &Submenu::with_items(app, "View", true, &[
+            &own("songs", "All Songs", Some("Cmd+1"))?, &own("live", "Live in Serato", Some("Cmd+2"))?,
+            &own("palette", "Go To…", Some("Cmd+K"))?,
+            &line()?, &own("sidebar", "Show or Hide Sidebar", Some("Cmd+B"))?, &own("inspector", "Show or Hide Song Panel", Some("Cmd+I"))?,
+            &line()?, &PredefinedMenuItem::fullscreen(app, None)?,
+        ])?,
+        &Submenu::with_id_and_items(app, WINDOW_SUBMENU_ID, "Window", true, &[
+            &PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?,
+        ])?,
+        &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&own("keys", "Keyboard Shortcuts", None)?])?,
+    ])?;
+    app.manage(SetItems { duplicate, undo });
+    Ok(menu)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build()) // reopens where it was left
+        .menu(menus)
+        .on_menu_event(|app, event| {
+            let _ = app.emit("menu", event.id().as_ref());
+        })
         .invoke_handler(tauri::generate_handler![
             library, scan, detail, media, analyze, write_cues, undo_cues, cue_state, analyze_many, write_many, undo_many, now_playing, live_matches,
             sets, save_set, delete_set, export_set,
-            draft_set, ai, check_key, save_key, remove_key, backups, tidy_backups
+            draft_set, ai, check_key, save_key, remove_key, backups, tidy_backups, menu_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -13,16 +13,17 @@ export type Desk = {
 const WISHES: [EnergyWish, string, string][] = [
   ["any", "Any", "Any energy"], ["hold", "Hold", "Within one step of this song"], ["build", "Build", "One to three steps up"],
   ["peak", "Peak", "Estimated energy 9 or 10"], ["cool", "Cool", "Lower energy than this song"]];
-const PAGE = 30;
+const PAGE = 30, BIG = 10;
 const cueAt = (t: Track, name: string) => t.analysis?.cues.find((c) => c[0] === name)?.[1];
 
 /** Next songs, best first, with the facts a DJ checks before mixing. */
-export default function Transitions({ seed, matches, desk, hideSet }: { seed: Track; matches: Match[]; desk: Desk; hideSet?: boolean }) {
+export default function Transitions({ seed, matches, desk, hideSet, big }: { seed: Track; matches: Match[]; desk: Desk; hideSet?: boolean; big?: boolean }) {
   const { byPath, wish, onWish, player, inSet, setName } = desk;
   const [open, setOpen] = useState<string | null>(null);
-  const [count, setCount] = useState(PAGE);
+  const page = big ? BIG : PAGE;
+  const [count, setCount] = useState(page);
   const patch = (p: Partial<RecFilter>) => onWish((w) => ({ ...w, ...p }));
-  useEffect(() => setCount(PAGE), [wish, seed.path]);
+  useEffect(() => setCount(page), [wish, seed.path, page]);
 
   const all = useMemo(() => matches.map((m) => ({ t: byPath.get(m.path)!, crates: m.crates })).filter((m) => m.t && !(hideSet && inSet(m.t))),
     [matches, byPath, hideSet, inSet]);
@@ -34,7 +35,7 @@ export default function Transitions({ seed, matches, desk, hideSet }: { seed: Tr
   const narrowed = JSON.stringify(wish) !== JSON.stringify(NO_REC);
 
   return (
-    <div className="transitions">
+    <div className={`transitions ${big ? "big" : ""}`}>
       <div className="wishes">
         <div className="segments" role="group" aria-label="Energy of the next song">
           {WISHES.map(([id, label, tip]) => <button key={id} title={tip} aria-pressed={wish.energy === id} onClick={() => patch({ energy: id })}>{label}</button>)}
@@ -84,7 +85,7 @@ export default function Transitions({ seed, matches, desk, hideSet }: { seed: Tr
       })}
       {!found.length && <p className="quiet">{lacks.length ? `This song has no ${lacks.join(" or ")} to compare with.` : "No songs fit these choices."}
         {narrowed && <button className="link" onClick={() => onWish(() => NO_REC)}>Show all</button>}</p>}
-      {found.length > count && <button className="more" onClick={() => setCount(count + PAGE)}>Show more of {found.length.toLocaleString()}</button>}
+      {found.length > count && <button className="more" onClick={() => setCount(count + page)}>Show more of {found.length.toLocaleString()}</button>}
       {found.length > 0 && unknown > 0 && <p className="quiet">{unknown.toLocaleString()} songs left out because that information is missing.</p>}
     </div>
   );

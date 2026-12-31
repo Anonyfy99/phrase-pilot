@@ -1,19 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { anyFilter, filterTracks, NO_FILTERS, oneCopyEach, searchText, type Filters } from "./filter";
+import { anyFilter, decade, filterTracks, nearMatches, NO_FILTERS, oneCopyEach, searchText, yearOf, type Filters } from "./filter";
 import { NO_REC, type RecFilter } from "./mix";
 import Inspector from "./Inspector";
 import Live from "./Live";
-import Backups from "./Backups";
 import Palette, { type Command } from "./Palette";
 import SetView from "./SetView";
+import Settings, { Shortcuts, type Theme } from "./Settings";
 import Sidebar, { type SmartCrate } from "./Sidebar";
 import TrackTable, { sortTracks, type ColumnId, type Sort } from "./TrackTable";
 import { topGenres, type Desk } from "./Transitions";
-import { findSong, insert, newSet } from "./sets";
+import { arrange, findSong, freeName, insert, landing, newSet } from "./sets";
 import { usePlayer } from "./player";
-import { Divider, freeKey, Icon, MenuHost, openMenu, Slow, usePersist, type MenuItem } from "./ui";
+import { Dialog, Divider, freeKey, Icon, MenuHost, openMenu, Slow, usePersist, type MenuItem } from "./ui";
 import type { AiState, Analysis, DjSet, Draft, Library, LiveState, SetItem, Track } from "./types";
 import "./App.css";
 
@@ -21,7 +22,6 @@ const KEYS = Array.from({ length: 12 }, (_, i) => [`${i + 1}A`, `${i + 1}B`]).fl
 const LEVELS: [string, [number, number]][] = [["Any energy", [0, 0]], ["Low, 1 to 3", [1, 3]], ["Medium, 4 to 7", [4, 7]], ["High, 8 to 10", [8, 10]],
   ...Array.from({ length: 10 }, (_, i): [string, [number, number]] => [`Only ${i + 1}`, [i + 1, i + 1]])];
 const NAV = { min: 200, max: 340, usual: 236 }, INSPECTOR = { min: 340, max: 520, usual: 372 };
-type Theme = "dark" | "light" | "system";
 
 export default function App() {
   const [lib, setLib] = useState<Library | null>(null);
@@ -48,8 +48,10 @@ export default function App() {
   const [reveal, setReveal] = useState(0);
   const [reviewing, setReviewing] = useState(false);  // cues for a whole set: the song panel would show a second, separate plan
   const [palette, setPalette] = useState(false);
-  const [backups, setBackups] = useState(false);
-  const closeBackups = useCallback(() => setBackups(false), []);
+  const [dialog, setDialog] = useState<"settings" | "keys" | null>(null);
+  const closeDialog = useCallback(() => setDialog(null), []);
+  const [seconds, setSeconds] = usePersist("playTime", 90);
+  const [liveSide, setLiveSide] = usePersist("liveInspector", false);  // Live has its own list of next songs, so the panel starts closed there
   const [scanning, setScanning] = useState(false);
   const [size, setSize] = useState(innerWidth);
   const search = useRef<HTMLInputElement>(null);
@@ -57,6 +59,7 @@ export default function App() {
   const [sets, setSets] = useState<DjSet[]>([]);
   const [setId, setSetId] = useState<string | null>(() => localStorage.getItem("activeSet"));
   const [setsError, setSetsError] = useState("");
+  const [part, setPart] = useState<string | null>(null);  // the section you last picked, which new songs join
   const [past, setPast] = useState<Record<string, DjSet[]>>({});
   const [ai, setAi] = useState<AiState>({ connected: null, providers: [] });
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -113,12 +116,14 @@ export default function App() {
   const total = allCopies ? lib?.tracks.length ?? 0 : copies.size;
 
   const compareTo = compared ? byPath.get(compared) ?? null : null;
+  const years = useMemo(() => [...new Set(lib?.tracks.map(yearOf).filter((y) => y !== null))].sort((a, b) => b - a), [lib]);
+  const near = useMemo(() => nearMatches(filters.text, texts), [filters.text, texts]);
   const rows = useMemo(() => {
     if (!lib) return [];
     const inCrate = crate === null ? null : crateSets.get(crate) ?? new Set<string>();
-    const found = filterTracks(inCrate ? lib.tracks.filter((t) => inCrate.has(t.path)) : lib.tracks, filters, texts);
+    const found = filterTracks(inCrate ? lib.tracks.filter((t) => inCrate.has(t.path)) : lib.tracks, filters, texts, near);
     return sortTracks(allCopies ? found : oneCopyEach(found), sort, compareTo);
-  }, [lib, crate, crateSets, filters, sort, texts, allCopies, compareTo]);
+  }, [lib, crate, crateSets, filters, sort, texts, near, allCopies, compareTo]);
 
   const saveAnalysis = useCallback((path: string, analysis: Analysis) => {
     setLib((l) => l && { ...l, tracks: l.tracks.map((t) => (t.path === path ? { ...t, analysis } : t)) });
@@ -154,7 +159,8 @@ export default function App() {
   };
   const changeSet = (old: DjSet, patch: Partial<DjSet>) => {
     setPast((p) => ({ ...p, [old.id]: [...(p[old.id] ?? []).slice(-49), old] }));
-    store({ ...old, ...patch });
+    const next = { ...old, ...patch };
+    store({ ...next, items: arrange(next.items, next.sections) });
   };
   const undoSet = (id: string) => {
     const before = past[id]?.slice(-1)[0];
@@ -164,11 +170,13 @@ export default function App() {
     store(before);
   };
   const createSet = (wanted = "New set") => {
-    let name = wanted, n = 2;
-    while (allSets.current.some((s) => s.name === name)) name = `${wanted} ${n++}`;
-    const made = newSet(name);
+    const made = newSet(freeName(wanted, allSets.current.map((s) => s.name)), seconds);
     setSetId(made.id);
     return made;
+  };
+  const duplicateSet = (from: DjSet) => {
+    store({ ...from, id: createSet().id, name: freeName(`${from.name.slice(0, 70)} copy`, allSets.current.map((s) => s.name)), created: Date.now() });
+    setView("set");
   };
   /** Asks the connected AI to plan or change a set. It carries on if you look at something else meanwhile; Undo takes it back. */
   const askAi = async (from: DjSet, prompt: string) => {
@@ -176,7 +184,7 @@ export default function App() {
     report({ since: Date.now() });
     try {
       const r = await invoke<{ name: string; items: SetItem[]; summary: string; cost: number | null; tokens: number | null; dropped: number }>(
-        "draft_set", { ask: { prompt, seconds: from.seconds, items: from.items } });
+        "draft_set", { ask: { prompt, seconds: from.seconds, items: from.items, sections: from.sections ?? [] } });
       const now = allSets.current.find((s) => s.id === from.id);
       if (!now) return;  // deleted meanwhile
       const unnamed = /^New set( \d+)?$/.test(now.name) && r.name;
@@ -193,15 +201,16 @@ export default function App() {
     saving.current.then(() => { setSets((l) => l.filter((s) => s.id !== id)); setView("library"); },
       (e) => setSetsError(`Couldn’t delete the set: ${e}`));
   };
-  /** Adds songs to a set: after the selected one when the set is showing, otherwise at the end. Repeats are left out. */
-  const addSongs = (songs: Track[], to?: DjSet) => {
+  /** Adds songs to a set: after the selected one when the set is showing, otherwise at the end of a section or the set. Repeats are left out. */
+  const addSongs = (songs: Track[], to?: DjSet, section?: string) => {
     const current = to ?? latest.current;
     const target = current ?? createSet();
     let items = target.items;
-    let at = view === "set" && target.id === setId ? items.findIndex((i) => i.path === selected) + 1 : 0;
+    let at = !section && view === "set" && target.id === setId ? items.findIndex((i) => i.path === selected) + 1 : 0;
+    const end = section ?? landing(target, part);
     for (const t of songs) {
       if (findSong(items, t, byPath) >= 0) continue;
-      items = insert(items, t, at || items.length);
+      items = at ? insert(items, t, at) : insert(items, t, items.length, end);
       if (at) at++;
     }
     if (items === target.items) return;
@@ -239,11 +248,11 @@ export default function App() {
   };
   const marked = rows.filter((t) => marks.has(t.path));
 
-  const songMenu = (e: MouseEvent, t: Track) => {
+  const songMenu = (e: MouseEvent, t: Track, more: MenuItem[] = []) => {
     const many = marks.has(t.path) && marked.length > 1 ? marked : [t], one = many.length === 1;
     const within = one ? crateNames.filter((c) => inside(c, t.path)) : [];
     openMenu(e, (): MenuItem[] => [
-      ...(one ? [{ label: player.playing && player.path === t.path ? "Pause" : "Play", keys: "Space", disabled: t.status !== "ok", run: () => player.toggle(t.path) }] : [{ head: `${many.length} songs` }]),
+      ...more, ...(one ? [{ label: player.playing && player.path === t.path ? "Pause" : "Play", keys: "Space", disabled: t.status !== "ok", run: () => player.toggle(t.path) }] : [{ head: `${many.length} songs` }]),
       { label: one && inSet(t) ? `Already in ${setName}` : `Add to ${setName}`, keys: "↩", disabled: many.every(inSet), run: () => addSongs(many) },
       ...sets.filter((s) => s.id !== setId).slice(0, 6).map((s) => ({ label: `Add to ${s.name}`, run: () => addSongs(many, s) })),
       { label: one ? "New set starting with this" : "New set from these", run: () => startSet(many) },
@@ -256,12 +265,36 @@ export default function App() {
     ]);
   };
 
+  const sideOn = view === "live" ? liveSide : sideOpen, setSideOn = view === "live" ? setLiveSide : setSideOpen;
+  const mayUndo = view === "set" && !!active && !!past[active.id]?.length;
+  /** Everything the Mac menus and the ⌘ keys do. Pressing ⌘N can arrive both ways at once, so a quick repeat is skipped. */
+  const ran = useRef({ id: "", at: 0 });
+  const command = (id: string) => {
+    const now = Date.now(), again = ran.current.id === id && now - ran.current.at < 250;
+    ran.current = { id, at: now };
+    const job = ({ settings: () => setDialog("settings"), keys: () => setDialog("keys"), find: focusSearch, palette: () => setPalette((p) => !p), sidebar: () => setNavOpen((o) => !o),
+      inspector: () => { if (!reviewing) setSideOn((o) => !o); }, "new-set": () => startSet([]), "duplicate-set": () => active && duplicateSet(active), "undo-set": () => mayUndo && undoSet(active!.id),
+      reload: load, songs: () => { goCrate(null); setFilters(NO_FILTERS); }, live: () => setView("live") } as Record<string, () => void>)[id];
+    if (again || !job || (!lib && id !== "reload")) return;
+    setDialog(null);
+    if (id !== "palette") setPalette(false);
+    job();
+  };
+  const doCommand = useRef(command);
+  doCommand.current = command;
+  useEffect(() => {
+    const off = listen<string>("menu", (e) => doCommand.current(e.payload));
+    off.catch(() => {});
+    return () => { off.then((stop) => stop(), () => {}); };
+  }, []);
+  useEffect(() => { invoke("menu_state", { set: !!lib && !!active, undo: mayUndo }).catch(() => {}); }, [lib, active, mayUndo]);
+
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       const k = e.key.toLowerCase(), typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
       if (e.metaKey && !e.altKey && !e.ctrlKey) {
-        const job = ({ k: () => setPalette((p) => !p), f: focusSearch, b: () => setNavOpen((o) => !o), i: () => setSideOpen((o) => !o), n: () => startSet([]), r: load } as Record<string, () => void>)[k];
-        if (job) { e.preventDefault(); if (!e.repeat) job(); } else if (k === "z" && !e.shiftKey && !typing && view === "set" && active) { e.preventDefault(); undoSet(active.id); }
+        const id = ({ k: "palette", f: "find", b: "sidebar", i: "inspector", n: "new-set", d: "duplicate-set", r: "reload", ",": "settings", 1: "songs", 2: "live" } as Record<string, string>)[k];
+        if (id && !e.shiftKey) { e.preventDefault(); if (!e.repeat) command(id); } else if (k === "z" && !e.shiftKey && !typing && mayUndo) { e.preventDefault(); undoSet(active!.id); }
         return;
       }
       if (e.key === "/" && freeKey(e)) { e.preventDefault(); focusSearch(); }
@@ -281,19 +314,22 @@ export default function App() {
     );
   }
 
-  const desk: Desk = { byPath, inside, crates: crateNames, genres, wish, onWish: setWish, player, setName, inSet, onAdd: addToSet, onOpen: open };
+  const desk: Desk = { byPath, inside, crates: crateNames, genres, wish, onWish: setWish, player, setName, inSet, onAdd: addToSet, onOpen: (path) => { open(path); if (view === "live") setLiveSide(true); } };
   const commands: Command[] = palette ? [
     { group: "Actions", label: "Search songs", keys: "⌘F", run: focusSearch },
     { group: "Actions", label: "New set", keys: "⌘N", run: () => startSet([]) },
+    ...(active ? [{ group: "Actions" as const, label: `Duplicate “${active.name}”`, keys: "⌘D", run: () => duplicateSet(active) }] : []),
     ...(track ? [{ group: "Actions" as const, label: `Add “${track.title}” to ${setName}`, keys: "↩", run: () => addToSet(track) },
       { group: "Actions" as const, label: compared === track.path ? "Stop comparing" : `Compare with “${track.title}”`, keys: "C", run: () => toggleCompare(track.path) }] : []),
     ...(filtered ? [{ group: "Actions" as const, label: "Clear filters", run: () => setFilters(NO_FILTERS) }] : []),
     { group: "Actions", label: navOpen ? "Hide sidebar" : "Show sidebar", keys: "⌘B", run: () => setNavOpen(!navOpen) },
-    { group: "Actions", label: sideOpen ? "Hide inspector" : "Show inspector", keys: "⌘I", run: () => setSideOpen(!sideOpen) },
+    { group: "Actions", label: sideOn ? "Hide inspector" : "Show inspector", keys: "⌘I", run: () => setSideOn(!sideOn) },
     ...(["dark", "light", "system"] as const).filter((t) => t !== theme).map((t) => ({ group: "Actions" as const, label: t === "system" ? "Theme: follow macOS" : `Theme: ${t}`, run: () => setTheme(t) })),
     { group: "Actions", label: allCopies ? "Show one copy of each song" : "Show every copy", run: () => setAllCopies(!allCopies) },
     { group: "Actions", label: "Read the library again", keys: "⌘R", run: load },
-    { group: "Actions", label: "Song backups…", run: () => setBackups(true) },
+    { group: "Actions", label: "Settings…", keys: "⌘,", run: () => setDialog("settings") },
+    { group: "Actions", label: "Song backups…", run: () => setDialog("settings") },
+    { group: "Actions", label: "Keyboard shortcuts", run: () => setDialog("keys") },
     { group: "Go to", label: "All songs", run: () => { goCrate(null); setFilters(NO_FILTERS); } },
     { group: "Go to", label: "Live in Serato", run: () => setView("live") },
     ...sets.map((s) => ({ group: "Go to" as const, label: `Set: ${s.name}`, run: () => { setSetId(s.id); setView("set"); } })),
@@ -317,7 +353,7 @@ export default function App() {
             if (!songs.length) return;
             if (to) addSongs(songs, to); else startSet(songs);
           }}
-          onCrateToSet={(name) => startSet(oneCopyEach(lib.crates[name].map((p) => byPath.get(p)).filter((t) => !!t)), name.split(" / ").slice(-1)[0])} onReload={load} />
+          onDuplicate={duplicateSet} onCrateToSet={(name) => startSet(oneCopyEach(lib.crates[name].map((p) => byPath.get(p)).filter((t) => !!t)), name.split(" / ").slice(-1)[0])} onReload={load} />
         <Divider side="left" label="Sidebar width" width={navWidth} onWidth={setNavWidth} {...NAV} />
       </>}
 
@@ -326,13 +362,15 @@ export default function App() {
           <button className="icon-button" aria-label={navOpen ? "Hide sidebar" : "Show sidebar"} title="Sidebar (⌘B)" onClick={() => setNavOpen(!navOpen)}><Icon name="left" /></button>
           <h1 data-tauri-drag-region>{parent && <small>{parent} /</small>}{title}</h1>
           <button className="command" title="Find anything (⌘K)" onClick={() => setPalette(true)}><Icon name="search" />Go to<kbd>⌘K</kbd></button>
-          <button className="icon-button" aria-label={sideOpen ? "Hide inspector" : "Show inspector"} title={reviewing ? "Hidden while you review a set’s cues" : "Inspector (⌘I)"} disabled={reviewing} onClick={() => setSideOpen(!sideOpen)}><Icon name="right" /></button>
+          <button className="icon-button" aria-label={sideOn ? "Hide inspector" : "Show inspector"} title={reviewing ? "Hidden while you review a set’s cues" : "Inspector (⌘I)"} disabled={reviewing} onClick={() => setSideOn(!sideOn)}><Icon name="right" /></button>
         </div>
 
         {view === "live" ? <Live state={live} error={liveError} desk={desk} />
         : view === "set" && active ? (
           <SetView key={active.id} theme={look} onAnalyses={saveAnalyses} onReload={load} onReviewing={setReviewing} set={active} byPath={byPath} selected={selected} onSelect={setSelected} onMenu={songMenu} player={player}
-            onChange={(patch) => changeSet(active, patch)} onDelete={() => deleteSet(active.id)}
+            onChange={(patch) => changeSet(active, patch)} onDuplicate={() => duplicateSet(active)} onDelete={() => deleteSet(active.id)} crates={crateNames.filter((c) => counts.get(c))}
+            onFill={(name, section) => addSongs(oneCopyEach(lib.crates[name].map((p) => byPath.get(p)).filter((t) => !!t)), active, section)}
+            target={landing(active, part)} onTarget={setPart}
             onUndo={past[active.id]?.length ? () => undoSet(active.id) : null} flush={() => saving.current}
             draft={drafts[active.id]} onAsk={(prompt) => askAi(active, prompt)} ai={ai} onAi={(connected) => setAi((a) => ({ ...a, connected }))} />
         ) : <>
@@ -347,6 +385,10 @@ export default function App() {
               {LEVELS.map(([label, v]) => <option key={label} value={v.join()}>{label}</option>)}</select>
             <select className={filters.cues ? "set" : ""} aria-label="Hot cues" value={filters.cues} onChange={(e) => set({ cues: e.target.value as Filters["cues"] })}>
               <option value="">Any cues</option><option value="yes">Has hot cues</option><option value="no">No hot cues</option></select>
+            <select className={filters.year ? "set" : ""} aria-label="Year" value={filters.year} onChange={(e) => set({ year: e.target.value })}>
+              <option value="">Any year</option>
+              <optgroup label="Decade">{[...new Set(years.map(decade))].map((d) => <option key={d} value={d}>{d}</option>)}</optgroup>
+              <optgroup label="Year">{years.map((y) => <option key={y} value={y}>{y}</option>)}</optgroup><option value="none">No year in the file</option></select>
             {filtered && naming === null && <><button className="link" onClick={() => setFilters(NO_FILTERS)}>Clear</button>
               {!smartOn && <button className="link" title="Keep these filters in the sidebar" onClick={() => setNaming("")}>Save</button>}</>}
             {naming !== null && <form onSubmit={(e) => {
@@ -359,6 +401,7 @@ export default function App() {
           </div>
           {compareTo && <div className="comparing"><Icon name="compare" /><span>Comparing with <b>{compareTo.title}</b></span>
             <button className="link" onClick={() => setSort({ by: "mix", dir: 1 })}>Closest first</button><button className="link" onClick={() => toggleCompare(compareTo.path)}>Stop</button></div>}
+          {!!near?.size && rows.length > 0 && <div className="comparing" role="status"><Icon name="search" /><span>Nothing matches <b>{filters.text.trim()}</b> exactly. These are close.</span></div>}
           <TrackTable rows={rows} selected={selected} marks={marks} onSelect={setSelected} onMarks={setMarks} filters={filters} copies={allCopies ? null : copies}
             onAdd={() => (marked.length ? addSongs(marked) : track && addToSet(track))} onMenu={songMenu} onPlay={(t) => t.status === "ok" && player.play(t.path)}
             compareTo={compareTo} sort={sort} onSort={setSort} columns={columns} onColumns={setColumns} height={height} onHeight={setHeight} reveal={reveal}
@@ -374,18 +417,20 @@ export default function App() {
         </>}
       </main>
 
-      {sideOpen && !reviewing && <>
+      {sideOn && !reviewing && <>
         <Divider side="right" label="Inspector width" width={room} onWidth={setSideWidth} {...INSPECTOR} />
         <aside aria-label="Selected song">
-          {track ? <Inspector key={track.path} track={track} desk={desk} copies={copies.get(track.song) ?? []} hideSet={view === "set"} theme={look}
+          {track ? <Inspector key={track.path} track={track} desk={desk} copies={copies.get(track.song) ?? []} hideSet={view === "set"} hideNext={view === "live"} theme={look}
               comparing={compared === track.path} onCompare={() => toggleCompare(track.path)} onMenu={songMenu} onSelect={setSelected} onAnalysis={saveAnalysis} />
             : <div className="blank"><p>Select a song to hear it, plan its cues and see what mixes after it.</p>
               <p>To start a set, press ⌘N, or right-click a crate and choose “Make a set from this crate”.</p>
-              <dl><dt>↑ ↓</dt><dd>Move through songs</dd><dt>Space</dt><dd>Play or pause</dd><dt>1 to 8</dt><dd>Play from a hot cue</dd><dt>↩</dt><dd>Add to the set</dd><dt>C</dt><dd>Compare the list with a song</dd><dt>⌘K</dt><dd>Find anything</dd></dl></div>}
+              <Shortcuts /></div>}
         </aside>
       </>}
       <MenuHost />
-      {backups && <Backups onClose={closeBackups} />}
+      {dialog === "settings" && <Settings onClose={closeDialog} theme={theme} onTheme={setTheme} height={height} onHeight={setHeight} allCopies={allCopies} onAllCopies={setAllCopies}
+        seconds={seconds} onSeconds={setSeconds} ai={ai} onAi={(connected) => setAi((a) => ({ ...a, connected }))} />}
+      {dialog === "keys" && <Dialog title="Keyboard shortcuts" onClose={closeDialog}><Shortcuts all /></Dialog>}
       {palette && <Palette commands={commands} tracks={[...copies.values()].map((l) => l[0])} onSong={goSong} onClose={() => setPalette(false)} />}
     </div>
   );

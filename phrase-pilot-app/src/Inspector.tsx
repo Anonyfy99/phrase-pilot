@@ -4,12 +4,13 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import Transitions, { type Desk } from "./Transitions";
 import Waveform, { loadMedia, type Mark, type Media } from "./Waveform";
 import { CUE_COLORS, freePads, PADS, planCues, trust, type Edits } from "./cues";
+import { yearOf } from "./filter";
 import { bpmText, clock, genreOf } from "./mix";
 import { Energy, freeKey, Icon, Section } from "./ui";
 import type { Analysis, Info, Track } from "./types";
 
-export default function Inspector({ track, desk, copies, hideSet, comparing, theme, onCompare, onMenu, onSelect, onAnalysis }: {
-  track: Track; desk: Desk; copies: Track[]; hideSet: boolean; comparing: boolean; theme: string; onCompare: () => void;
+export default function Inspector({ track, desk, copies, hideSet, hideNext, comparing, theme, onCompare, onMenu, onSelect, onAnalysis }: {
+  track: Track; desk: Desk; copies: Track[]; hideSet: boolean; hideNext: boolean; comparing: boolean; theme: string; onCompare: () => void;
   onMenu: (e: MouseEvent, t: Track) => void; onSelect: (path: string) => void; onAnalysis: (path: string, a: Analysis) => void;
 }) {
   const { player, setName, inSet } = desk;
@@ -97,7 +98,7 @@ export default function Inspector({ track, desk, copies, hideSet, comparing, the
   const out = cues.find((c) => c.name === "MIX OUT")?.ms;
   const bar = a?.bar_ms;
   const zone = useMemo<[number, number] | null>(() => (out === undefined || !bar ? null : [out / 1000, (out + 8 * bar) / 1000]), [out, bar]);
-  const facts = [track.album === track.title ? "" : track.album, track.year.slice(0, 4), genreOf(track)].filter(Boolean).join(" · ");
+  const facts = [track.album === track.title ? "" : track.album, yearOf(track), genreOf(track)].filter(Boolean).join(" · ");
   const already = inSet(track);
 
   return (
@@ -174,10 +175,10 @@ export default function Inspector({ track, desk, copies, hideSet, comparing, the
         {error && <p className="error">{error}</p>}
       </Section>
 
-      <Section id="next" title="Next song">
+      {!hideNext && <Section id="next" title="Next song">
         {infoError ? <p className="error">{infoError}</p> : !info ? <p className="quiet">Ranking your library…</p>
           : <Transitions seed={track} matches={info.matches} desk={desk} hideSet={hideSet} />}
-      </Section>
+      </Section>}
 
       {copies.length > 1 && <Section id="copies" title="Copies" aside={<span>{copies.length}</span>}>
         {copies.map((c) => (

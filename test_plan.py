@@ -96,6 +96,24 @@ class Draft(WithServer):
                         {"path": "/3.mp3", "title": "", "artist": "", "note": ""}], rows)
         self.assertEqual([(i["path"], i["note"]) for i in r["items"]], [("/1copy.mp3", "mine"), ("/3.mp3", "n2")])
 
+    def test_sections_and_locks(self):
+        rows = [song(n) for n in range(1, 7)]
+        item = lambda n, **more: {"path": f"/{n}.mp3", "title": "", "artist": "", "note": "", **more}
+        items = [item(1, section="a"), item(2, section="a", lock=True), item(3, section="b"), item(4, section="b", lock=True)]
+        sections = [{"id": "a", "name": "Warm-up"}, {"id": "b", "name": "Throwbacks"}, {"id": "c", "name": "Close"}]
+        link = {"provider": "anthropic", "name": "Claude", "key": "sk-ant-test-good-key"}
+        ask = lambda songs: (setattr(Fake, "answer", {"name": "", "summary": "", "songs": songs}),
+                             plan.draft("x", 90, items, rows, {}, link, sections)["items"])[1]
+        # 4 is moved, 2 is left out, 6 has a section that doesn't exist, 5 fills the empty one
+        got = ask([{"id": 4, "note": "", "section": 1}, {"id": 3, "note": "", "section": 2}, {"id": 6, "note": "", "section": 9},
+                   {"id": 1, "note": "", "section": 1}, {"id": 5, "note": "", "section": 3}])
+        self.assertEqual([(i["path"][1], i["section"], bool(i.get("lock"))) for i in got],
+                         [("1", "a", False), ("2", "a", True), ("3", "b", False), ("4", "b", True), ("6", "b", False), ("5", "c", False)])
+        sent = Fake.seen[0]
+        self.assertIn("Section 1: Warm-up\n1\n2 (locked)\nSection 2: Throwbacks\n3\n4 (locked)\nSection 3: Close (empty)", sent["messages"][0]["content"])
+        self.assertIn("section", sent["output_config"]["format"]["schema"]["properties"]["songs"]["items"]["required"])
+        self.assertNotIn("section", plan.SCHEMA["properties"]["songs"]["items"]["required"])
+
     def test_problems_are_explained(self):
         self.answer(1)
         for stop, words in (("refusal", "declined"), ("max_tokens", "incomplete"), ("schema_enforcement_failed", "incomplete")):

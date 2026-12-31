@@ -29,8 +29,22 @@ def load():
 
 def _clean(s):
     _file(s["id"])
+    sections = []
+    for x in s.get("sections") or []:
+        if str(x["id"]) not in ("", *(y["id"] for y in sections)):
+            sections.append({"id": str(x["id"])[:40], "name": str(x["name"])[:60]})
+    ids = [x["id"] for x in sections]
+    items = []
+    for i in s["items"]:
+        item = {k: str(i.get(k, "")) for k in ("path", "title", "artist", "note")}
+        if i.get("section") in ids:
+            item["section"] = i["section"]
+        if i.get("lock"):
+            item["lock"] = True
+        items.append(item)
+    items.sort(key=lambda i: ids.index(i["section"]) if "section" in i else -1)  # keeps the order inside each section
     return {"id": s["id"], "name": str(s["name"])[:80], "created": int(s["created"]), "seconds": int(s["seconds"]),
-            "items": [{k: str(i.get(k, "")) for k in ("path", "title", "artist", "note")} for i in s["items"]]}
+            "items": items, **({"sections": sections} if sections else {})}
 
 
 def save(s):

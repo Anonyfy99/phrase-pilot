@@ -44,7 +44,7 @@ export default function Live({ state, error, desk }: { state: LiveState | null; 
       {current && seed ? <>
         <h2>After {current.title}</h2>
         {matchError ? <p className="error">{matchError}</p> : found?.id !== current.id ? <p className="quiet">Ranking your library…</p>
-          : <Transitions seed={seed} matches={found.matches} desk={desk} />}
+          : <Transitions seed={seed} matches={found.matches} desk={desk} big />}
       </> : state.decks.length > 0 && <p className="quiet">Play a song to rank what could follow it.</p>}
     </div>
   );
