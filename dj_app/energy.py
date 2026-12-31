@@ -1,0 +1,85 @@
+"""How energetic each song sounds, from 1 (calmest tenth of the library) to 10.
+
+A simple mix of loudness, rhythmic activity and bass activity from four 12-second samples. Results are cached in
+results/scan.json, so only new or changed files are read again.
+"""
+import json
+import os
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+
+CACHE = Path(__file__).resolve().parent.parent / "results/scan.json"
+
+
+def _measure(path):
+    """[loudness dB, rhythm, bass rhythm]"""
+    import numpy as np
+    import soundfile as sf
+    from scipy.signal import stft
+    edges, rows = np.geomspace(40, 14000, 21), []
+    with sf.SoundFile(path) as f:
+        for at in (0.2, 0.35, 0.5, 0.65):
+            f.seek(int(len(f) * at))
+            y = f.read(12 * f.samplerate, dtype="float32", always_2d=True).mean(1)
+            freq, _, z = stft(y, f.samplerate, nperseg=2048, noverlap=1024, boundary=None, padded=False)
+            power = np.abs(z) ** 2
+            bands = np.log10(np.array([power[(freq >= a) & (freq < b)].sum(0)
+                                       for a, b in zip(edges[:-1], edges[1:])]) + 1e-8)
+            rise = np.maximum(np.diff(bands, axis=1), 0)
+            rows.append([20 * np.log10(np.sqrt((y ** 2).mean()) + 1e-6), rise.mean(), rise[:5].mean()])
+    out = np.mean(rows, 0)
+    return [round(float(v), 4) for v in out] if np.isfinite(out).all() else None
+
+
+def _scan_one(path):
+    from .serato_write import read_cues
+    stat = os.stat(path)
+    entry = {"at": [stat.st_mtime_ns, stat.st_size], "sound": None, "cues": 0}
+    try:
+        entry["cues"] = len(read_cues(path))
+    except Exception:
+        pass  # unreadable tags: treat as no cues
+    try:
+        entry["sound"] = _measure(path)
+    except Exception:
+        pass  # damaged audio: no energy
+    return path, entry
+
+
+def load():
+    try:
+        return json.loads(CACHE.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def scan(paths):
+    """Measure songs that are new or changed. `paths` must be on this disk. Returns how many were read."""
+    done = load()
+
+    def fresh(p):
+        s = os.stat(p)
+        return p in done and done[p]["at"] == [s.st_mtime_ns, s.st_size]
+
+    todo = [p for p in paths if not fresh(p)]
+    if todo:
+        os.environ["OMP_NUM_THREADS"] = "1"
+        with ProcessPoolExecutor(min(6, max(1, (os.cpu_count() or 2) - 2))) as pool:
+            done.update(pool.map(_scan_one, todo, chunksize=4))
+        tmp = CACHE.with_name(f"scan-{os.getpid()}.tmp")
+        CACHE.parent.mkdir(exist_ok=True)
+        tmp.write_text(json.dumps(done))
+        tmp.replace(CACHE)
+    return len(todo)
+
+
+def levels(done):
+    """{path: 1..10} for every measured song."""
+    have = [(p, e["sound"]) for p, e in done.items() if e.get("sound")]
+    if len(have) < 10:
+        return {}
+    import statistics
+    cols = list(zip(*(s for _, s in have)))
+    mean, dev = [statistics.fmean(c) for c in cols], [statistics.pstdev(c) or 1 for c in cols]
+    order = sorted(have, key=lambda h: sum((v - m) / d for v, m, d in zip(h[1], mean, dev)))
+    return {p: 1 + i * 10 // len(order) for i, (p, _) in enumerate(order)}

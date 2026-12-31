@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { filterTracks, NO_FILTERS, oneCopyEach, searchText, tempoFit, type Filters } from "./filter";
 import "./App.css";
 
 type Cue = [name: string, ms: number];
@@ -7,6 +8,7 @@ type Analysis = { bpm: number; bar_ms: number; cues: Cue[] };
 type Track = {
   path: string; title: string; artist: string; genre: string; bpm: number; key: string | null;
   seconds: number | null; status: "ok" | "cloud" | "missing"; analysis: Analysis | null;
+  song: string; energy: number | null; cues: number; file: string;
 };
 type Library = { tracks: Track[]; crates: Record<string, string[]> };
 type Info = {
@@ -16,13 +18,13 @@ type Deck = {
   id: number; path: string; title: string; artist: string; bpm: number; key: string; deck: string; played: boolean;
 };
 type LiveState = { running: boolean; decks: Deck[] };
-type Match = { path: string; score: number; key_score: number; bpm_score: number };
-type Filters = { text: string; min: string; max: string; key: string };
+type Match = { path: string; difficulty: string; reasons: string[] };
+type Mode = "any" | "hold" | "lift" | "cool";
 type SmartCrate = Filters & { name: string };
 type SortKey = "title" | "artist" | "bpm" | "key";
 
 const ROW = 44;
-const NO_FILTERS: Filters = { text: "", min: "", max: "", key: "" };
+const MODES: [Mode, string][] = [["any", "Any energy"], ["hold", "Hold"], ["lift", "Lift"], ["cool", "Cool down"]];
 const KEYS = Array.from({ length: 12 }, (_, i) => [`${i + 1}A`, `${i + 1}B`]).flat();
 const CUE_COLORS: Record<string, string> = {
   INTRO: "var(--intro)", START: "var(--start)", DROP: "var(--drop)",
@@ -34,15 +36,10 @@ const GUESSES = ["DROP", "BREAKDOWN"];
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const bpmText = (b: number) => (b > 0 ? b.toFixed(b % 1 ? 1 : 0) : "–");
+/** True when a shortcut key was meant for the page, not for a text box or a button. */
+const freeKey = (e: KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey &&
+  (e.target === document.body || (e.target instanceof Element && !!e.target.closest(".list")));
 const keyRank = (k: string | null) => (k ? parseInt(k) * 2 + (k.endsWith("B") ? 1 : 0) : 99);
-
-function keysMatch(a: string, b: string | null) {
-  if (!b) return false;
-  const [na, nb] = [parseInt(a), parseInt(b)];
-  if (na === nb) return true;
-  const step = Math.min((na - nb + 12) % 12, (nb - na + 12) % 12);
-  return step === 1 && a.slice(-1) === b.slice(-1);
-}
 
 function loadSmart(): SmartCrate[] {
   try { return JSON.parse(localStorage.getItem("smartCrates") ?? "[]"); } catch { return []; }
@@ -57,13 +54,21 @@ export default function App() {
   const [naming, setNaming] = useState<string | null>(null);
   const [sort, setSort] = useState<{ by: SortKey; dir: 1 | -1 }>({ by: "title", dir: 1 });
   const [selected, setSelected] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>("any");
+  const [allCopies, setAllCopies] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const search = useRef<HTMLInputElement>(null);
   const [showLive, setShowLive] = useState(false);
   const [live, setLive] = useState<LiveState | null>(null);
   const [liveError, setLiveError] = useState("");
 
   const load = useCallback(() => {
     setLoadError("");
-    invoke<Library>("library").then(setLib, (e) => setLoadError(String(e)));
+    const read = () => invoke<Library>("library").then(setLib);
+    read().then(() => {
+      setScanning(true);  // new or changed songs only, so usually instant
+      return invoke<{ read: number }>("scan").then((r) => { if (r.read) return read(); });
+    }).catch((e) => setLoadError(String(e))).finally(() => setScanning(false));
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
@@ -74,28 +79,44 @@ export default function App() {
     poll();
     return () => { stopped = true; clearTimeout(timer); };
   }, []);
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (e.key === "/" && freeKey(e) && search.current) { e.preventDefault(); search.current.focus(); search.current.select(); }
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, []);
   useEffect(() => localStorage.setItem("smartCrates", JSON.stringify(smart)), [smart]);
 
   const byPath = useMemo(() => new Map(lib?.tracks.map((t) => [t.path, t])), [lib]);
 
+  const texts = useMemo(() => {
+    const inside = new Map<string, string[]>();
+    for (const [name, paths] of Object.entries(lib?.crates ?? {}))
+      for (const p of paths) inside.set(p, [...(inside.get(p) ?? []), name]);
+    return new Map(lib?.tracks.map((t) => [t.path, searchText(t, inside.get(t.path) ?? [])]));
+  }, [lib]);
+  const copies = useMemo(() => {
+    const m = new Map<string, Track[]>();
+    for (const t of lib?.tracks ?? []) m.set(t.song, [...(m.get(t.song) ?? []), t]);
+    return m;
+  }, [lib]);
+
+  const count = (paths: string[]) => {
+    const known = paths.map((p) => byPath.get(p)).filter((t) => !!t);
+    return allCopies ? known.length : new Set(known.map((t) => t.song)).size;
+  };
+
   const rows = useMemo(() => {
     if (!lib) return [];
     const inCrate = crate === null ? null : new Set(lib.crates[crate]);
-    const text = filters.text.trim().toLowerCase();
-    const min = parseFloat(filters.min) || 0;
-    const max = parseFloat(filters.max) || Infinity;
-    const limited = min > 0 || max < Infinity;
-    return lib.tracks
-      .filter((t) =>
-        (!inCrate || inCrate.has(t.path)) &&
-        (!text || `${t.title} ${t.artist} ${t.genre}`.toLowerCase().includes(text)) &&
-        (!limited || (t.bpm > 0 && t.bpm >= min && t.bpm <= max)) &&
-        (!filters.key || keysMatch(filters.key, t.key)))
+    const found = filterTracks(inCrate ? lib.tracks.filter((t) => inCrate.has(t.path)) : lib.tracks, filters, texts);
+    return (allCopies ? found : oneCopyEach(found))
       .sort((a, b) => sort.dir * (
         sort.by === "bpm" ? a.bpm - b.bpm
         : sort.by === "key" ? keyRank(a.key) - keyRank(b.key)
         : a[sort.by].localeCompare(b[sort.by], undefined, { sensitivity: "base" })));
-  }, [lib, crate, filters, sort]);
+  }, [lib, crate, filters, sort, texts, allCopies]);
 
   const saveAnalysis = useCallback((path: string, analysis: Analysis) => {
     setLib((l) => l && { ...l, tracks: l.tracks.map((t) => (t.path === path ? { ...t, analysis } : t)) });
@@ -132,7 +153,7 @@ export default function App() {
         </button>
         <button className={!showLive && crate === null && !filtered ? "on" : ""}
           onClick={() => { setShowLive(false); setCrate(null); setFilters(NO_FILTERS); }}>
-          <span>All tracks</span><em>{lib.tracks.length}</em>
+          <span>All tracks</span><em>{allCopies ? lib.tracks.length : copies.size}</em>
         </button>
         <h2>Smart crates</h2>
         {smart.map((s) => (
@@ -164,16 +185,16 @@ export default function App() {
         {Object.entries(lib.crates).map(([name, paths]) => (
           <button key={name} title={name} className={!showLive && crate === name ? "on" : ""}
             onClick={() => { setShowLive(false); setCrate(name); }}>
-            <span>{name}</span><em>{paths.filter((p) => byPath.has(p)).length}</em>
+            <span>{name}</span><em>{count(paths)}</em>
           </button>
         ))}
       </nav>
 
       {showLive ? (
-        <main><Live state={live} error={liveError} byPath={byPath} onSelect={setSelected} /></main>
+        <main><Live state={live} error={liveError} byPath={byPath} mode={mode} onMode={setMode} onSelect={setSelected} /></main>
       ) : <main>
         <div className="filters">
-          <input type="search" placeholder="Search title, artist or genre" aria-label="Search"
+          <input type="search" ref={search} placeholder="Search songs and crates  ( / )" aria-label="Search"
             value={filters.text} onChange={(e) => set({ text: e.target.value })} />
           <input className="num" inputMode="decimal" placeholder="BPM from" aria-label="Lowest BPM"
             value={filters.min} onChange={(e) => set({ min: e.target.value })} />
@@ -183,13 +204,23 @@ export default function App() {
             <option value="">Any key</option>
             {KEYS.map((k) => <option key={k} value={k}>Mixes with {k}</option>)}
           </select>
+          <button className="clear" disabled={!filtered} onClick={() => setFilters(NO_FILTERS)}>Clear</button>
         </div>
         <div className="head">
           {header("title", "Title")}{header("artist", "Artist")}{header("bpm", "BPM")}{header("key", "Key")}
           <span className="col-time">Time</span>
         </div>
-        <TrackList rows={rows} selected={selected} onSelect={setSelected} />
-        <footer>{rows.length.toLocaleString()} tracks · read-only copy of your Serato library
+        <TrackList rows={rows} selected={selected} onSelect={setSelected} filters={filters}
+          copies={allCopies ? null : copies} empty={filtered ? (
+            <>No songs {crate ? `in ${crate} ` : ""}match your filters: {[
+              filters.text.trim() && `“${filters.text.trim()}”`,
+              (filters.min || filters.max) && `BPM ${filters.min || "any"} to ${filters.max || "any"}`,
+              filters.key && `mixes with ${filters.key}`].filter(Boolean).join(", ")}.
+              <button className="action" onClick={() => setFilters(NO_FILTERS)}>Clear filters</button></>
+          ) : "This crate is empty."} />
+        <footer>{rows.length.toLocaleString()} {allCopies ? "file" : "song"}{rows.length !== 1 && "s"}
+          <label><input type="checkbox" checked={allCopies} onChange={(e) => setAllCopies(e.target.checked)} /> Show every copy</label>
+          <span>{scanning ? "Checking for new songs…" : "Only adding cues changes your song files"}</span>
           <button onClick={load}>Reload</button>
           {loadError && <span className="error">{loadError}</span>}
         </footer>
@@ -197,7 +228,8 @@ export default function App() {
 
       <aside aria-label="Selected track">
         {track
-          ? <Detail key={track.path} track={track} byPath={byPath} onSelect={setSelected} onAnalysis={saveAnalysis} />
+          ? <Detail key={track.path} track={track} byPath={byPath} mode={mode} onMode={setMode}
+              copies={copies.get(track.song) ?? []} onSelect={setSelected} onAnalysis={saveAnalysis} />
           : <p className="empty">Pick a track to see what mixes well after it and where its cue points could go.</p>}
       </aside>
     </div>
@@ -205,8 +237,9 @@ export default function App() {
 }
 
 /** Draws only the visible rows, so thousands of tracks scroll smoothly. */
-function TrackList({ rows, selected, onSelect }: {
+function TrackList({ rows, selected, onSelect, filters, copies, empty }: {
   rows: Track[]; selected: string | null; onSelect: (path: string) => void;
+  filters: Filters; copies: Map<string, Track[]> | null; empty: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ top: 0, height: 800 });
@@ -218,27 +251,64 @@ function TrackList({ rows, selected, onSelect }: {
   }, []);
   useEffect(() => { box.current!.scrollTop = 0; setView((v) => ({ ...v, top: 0 })); }, [rows.length]);
 
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      const down = e.key === "ArrowDown";
+      if (!down && e.key !== "ArrowUp") return;
+      if (!freeKey(e) && !(e.target instanceof HTMLInputElement && e.target.type === "search")) return;
+      e.preventDefault();
+      if (!rows.length) return;
+      const at = rows.findIndex((t) => t.path === selected);
+      const next = at < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, at + (down ? 1 : -1)));
+      const el = box.current!;
+      el.focus({ preventScroll: true });
+      el.scrollTop = Math.min(next * ROW, Math.max(el.scrollTop, (next + 1) * ROW - el.clientHeight));
+      onSelect(rows[next].path);
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  }, [rows, selected, onSelect]);
+
   const first = Math.max(0, Math.floor(view.top / ROW) - 6);
+  const speed = (t: Track) => {
+    const fit = tempoFit(t.bpm, filters.min, filters.max);
+    return fit === 2 ? <small title="Tagged at half speed">half</small>
+      : fit === 0.5 ? <small title="Tagged at double speed">double</small> : null;
+  };
   const shown = rows.slice(first, first + Math.ceil(view.height / ROW) + 12);
   return (
-    <div className="list" ref={box} onScroll={(e) => {
+    <div className="list" ref={box} tabIndex={0} role="listbox" aria-label="Songs"
+      aria-activedescendant={shown.some((t) => t.path === selected) ? "selected-song" : undefined} onScroll={(e) => {
       const top = e.currentTarget.scrollTop;
       setView((v) => ({ ...v, top }));
     }}>
-      {!rows.length && <p className="empty">No tracks match these filters.</p>}
+      {!rows.length && <div className="empty">{empty}</div>}
       <div style={{ height: rows.length * ROW, position: "relative" }}>
         {shown.map((t, i) => (
-          <button key={t.path} className={`track ${t.status} ${t.path === selected ? "on" : ""}`}
+          <button key={t.path} role="option" tabIndex={-1} aria-selected={t.path === selected}
+            id={t.path === selected ? "selected-song" : undefined} className={`track ${t.status} ${t.path === selected ? "on" : ""}`}
             style={{ top: (first + i) * ROW }} onClick={() => onSelect(t.path)}>
             <span className="col-title">{t.title}
-              {t.status !== "ok" && <small>{t.status === "cloud" ? "iCloud" : "missing"}</small>}</span>
+              {t.status !== "ok" && <small>{t.status === "cloud" ? "iCloud" : "missing"}</small>}
+              {(copies?.get(t.song)?.length ?? 0) > 1 && <small>{copies!.get(t.song)!.length} copies</small>}</span>
             <span className="col-artist">{t.artist}</span>
-            <span className="col-bpm">{bpmText(t.bpm)}</span>
+            <span className="col-bpm">{speed(t)}{bpmText(t.bpm)}</span>
             <span className="col-key">{t.key ?? "–"}</span>
             <span className="col-time">{t.seconds ? clock(t.seconds) : "–"}</span>
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** Where the energy should go next. */
+function EnergyChoice({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => void }) {
+  return (
+    <div className="modes" role="group" aria-label="Energy of the next song">
+      {MODES.map(([m, label]) => (
+        <button key={m} aria-pressed={m === mode} className={m === mode ? "on" : ""} onClick={() => onMode(m)}>{label}</button>
+      ))}
     </div>
   );
 }
@@ -250,16 +320,23 @@ function Matches({ list, byPath, onSelect }: {
     const t = byPath.get(m.path);
     return t && (
       <button className="match" key={m.path} onClick={() => onSelect(m.path)}>
-        <span><b>{t.title}</b><small>{t.artist}{t.status === "cloud" && " · iCloud only"}</small></span>
+        <span><b>{t.title}</b><small>{t.artist}{t.status === "cloud" && " · iCloud only"}</small>
+          <small className="why"><i>{m.difficulty}</i> · {m.reasons.join(" · ")}</small></span>
         <span className="nums">{bpmText(t.bpm)}<small>{t.key}</small></span>
       </button>
     );
   });
 }
 
+const noMatch = (mode: Mode, energy?: number | null) =>
+  mode === "any" ? "Nothing left to suggest from your library."
+  : !energy ? "This song’s energy hasn’t been measured, so choose Any energy."
+  : "No songs with that energy. Try Any energy.";
+
 /** What Serato is playing now and what could follow it. */
-function Live({ state, error, byPath, onSelect }: {
-  state: LiveState | null; error: string; byPath: Map<string, Track>; onSelect: (path: string) => void;
+function Live({ state, error, byPath, mode, onMode, onSelect }: {
+  state: LiveState | null; error: string; byPath: Map<string, Track>;
+  mode: Mode; onMode: (m: Mode) => void; onSelect: (path: string) => void;
 }) {
   const [found, setFound] = useState<{ id: number | null; matches: Match[] } | null>(null);
   const [matchError, setMatchError] = useState("");
@@ -269,11 +346,11 @@ function Live({ state, error, byPath, onSelect }: {
     let live = true;
     setMatchError("");
     if (current) {
-      invoke<{ id: number | null; matches: Match[] }>("live_matches").then(
+      invoke<{ id: number | null; matches: Match[] }>("live_matches", { mode }).then(
         (r) => live && setFound(r), (e) => live && setMatchError(String(e)));
     }
     return () => { live = false; };
-  }, [current?.id, onDecks]);
+  }, [current?.id, onDecks, mode]);
 
   if (error) return <div className="live"><p className="error">{error}</p></div>;
   if (!state) return <div className="live"><p className="hint">Looking for Serato…</p></div>;
@@ -297,19 +374,20 @@ function Live({ state, error, byPath, onSelect }: {
       {current && (
         <section>
           <h3>Play next</h3>
+          <EnergyChoice mode={mode} onMode={onMode} />
           {matchError && <p className="error">{matchError}</p>}
           {!matchError && found?.id !== current.id && <p className="hint">Finding matches…</p>}
           {found?.id === current.id && (found.matches.length
             ? <Matches list={found.matches} byPath={byPath} onSelect={onSelect} />
-            : <p className="hint">Nothing unplayed in your library is close enough in key and tempo.</p>)}
+            : <p className="hint">{noMatch(mode, known?.energy)}</p>)}
         </section>
       )}
     </div>
   );
 }
 
-function Detail({ track, byPath, onSelect, onAnalysis }: {
-  track: Track; byPath: Map<string, Track>;
+function Detail({ track, byPath, mode, onMode, copies, onSelect, onAnalysis }: {
+  track: Track; byPath: Map<string, Track>; mode: Mode; onMode: (m: Mode) => void; copies: Track[];
   onSelect: (path: string) => void; onAnalysis: (path: string, a: Analysis) => void;
 }) {
   const [info, setInfo] = useState<Info | null>(null);
@@ -323,9 +401,17 @@ function Detail({ track, byPath, onSelect, onAnalysis }: {
   const [length, setLength] = useState(track.seconds ?? 0);
   const audio = useRef<HTMLAudioElement>(null);
 
-  const refresh = useCallback(() => invoke<Info>("detail", { path: track.path }).then(
-    setInfo, (e) => setInfoError(String(e))), [track.path]);
-  useEffect(() => { refresh(); }, [refresh]);
+  const asked = useRef(0);
+  const refresh = useCallback(() => {
+    const id = ++asked.current;  // only the newest answer counts
+    return invoke<Info>("detail", { path: track.path, mode }).then(
+      (r) => { if (id === asked.current) { setInfo(r); setInfoError(""); } },
+      (e) => { if (id === asked.current) setInfoError(String(e)); });
+  }, [track.path, mode]);
+  useEffect(() => {
+    const timer = window.setTimeout(refresh, 150);  // so holding an arrow key doesn't look up every song passed
+    return () => clearTimeout(timer);
+  }, [refresh]);
 
   const run = (label: string, job: () => Promise<unknown>) => {
     setBusy(label); setError(""); setMessage(""); setConfirming(false);
@@ -345,6 +431,20 @@ function Detail({ track, byPath, onSelect, onAnalysis }: {
     const taken = existing.some((c) => Math.abs(c.ms - ms) <= 100);
     return { name, ms, taken, on: !taken && (edits[name]?.on ?? !GUESSES.includes(name)) };
   });
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      const el = audio.current;
+      if (!freeKey(e) || !el) return;
+      if (e.key === " ") {
+        e.preventDefault();
+        if (el.paused) playFrom(el.currentTime); else el.pause();
+      }
+      const cue = existing.find((c) => String(c.pad) === e.key);
+      if (cue) playFrom(cue.ms / 1000);
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  });
   const chosen = cues.filter((c) => c.on);
   const end = Math.max(length, ...cues.map((c) => c.ms / 1000), ...existing.map((c) => c.ms / 1000), 1);
   const edit = (name: string, patch: { ms?: number; on?: boolean }) => {
@@ -362,7 +462,18 @@ function Detail({ track, byPath, onSelect, onAnalysis }: {
     <>
       <h2 className="title">{track.title}</h2>
       <p className="by">{track.artist || "Unknown artist"}</p>
-      <p className="facts"><b>{bpmText(track.bpm)}</b> BPM <b>{track.key ?? "–"}</b> key</p>
+      <p className="facts"><b>{bpmText(track.bpm)}</b> BPM <b>{track.key ?? "–"}</b> key{track.energy && <> <b>{track.energy}</b> energy</>}</p>
+      {copies.length > 1 && (
+        <details className="copies">
+          <summary>{copies.length} copies in your library</summary>
+          {copies.map((c) => (
+            <button key={c.path} title={c.path} disabled={c.path === track.path} onClick={() => onSelect(c.path)}>
+              {c.path.split("/").slice(-2).join("/")}
+              <small>{c.path === track.path ? "this one" : c.status === "cloud" ? "iCloud" : c.status === "missing" ? "missing" : c.cues ? `${c.cues} cues` : "no cues"}</small>
+            </button>
+          ))}
+        </details>
+      )}
 
       {track.status === "cloud" && <p className="note">This file is only in iCloud. Download it in Finder, then press Reload to play or analyze it.</p>}
       {track.status === "missing" && <p className="note">The file isn’t where Serato expects it.</p>}
@@ -445,11 +556,10 @@ function Detail({ track, byPath, onSelect, onAnalysis }: {
 
       <section>
         <h3>Play next</h3>
+        <EnergyChoice mode={mode} onMode={onMode} />
         {infoError && <p className="error">{infoError}</p>}
         {!info && !infoError && <p className="hint">Finding matches…</p>}
-        {info?.matches.length === 0 && <p className="hint">{track.bpm > 0 && track.key
-          ? "Nothing in your library is close enough in key and tempo."
-          : "Serato has no BPM or key for this track. Analyze it in Serato first."}</p>}
+        {info?.matches.length === 0 && <p className="hint">{noMatch(mode, track.energy)}</p>}
         {info && <Matches list={info.matches} byPath={byPath} onSelect={onSelect} />}
       </section>
     </>

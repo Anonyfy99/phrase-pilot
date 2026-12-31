@@ -1,4 +1,4 @@
-"""Suggest the next track from your own Serato library, by key (Camelot) and BPM.
+"""Suggest the next track from your own Serato library, by tempo and the crates songs share.
 
 Reads a COPY of Serato's database, so the live library is never touched.
 """
@@ -55,38 +55,83 @@ def load_tracks(db_path=DEFAULT_DB):
     return rows
 
 
-def bpm_score(a, b):
-    """1.0 for same tempo, falling to 0 at 6% apart; half/double time counts as the same."""
+MODES = {"any": None, "hold": (-1, 1), "lift": (1, 9), "cool": (-9, -1)}  # allowed energy change
+CRATE_WEIGHT, KEY_WEIGHT = 1.5, 0.15  # tempo counts 1; see evaluate_suggestions.py
+
+
+def tempo_gap(a, b):
+    """(relative difference, multiplier) with half and double time counted as the same tempo."""
     if a <= 0 or b <= 0:
-        return 0.0
-    best = 0.0
-    for mult in (1.0, 2.0, 0.5):
-        r = b / (a * mult)
-        diff = abs(r - 1.0)
-        best = max(best, max(0.0, 1.0 - diff / 0.06))
-    return best
+        return None, 1
+    return min((abs(b * m / a - 1), m) for m in (1, 2, 0.5))
 
 
-def recommend(seed, tracks, top=10):
-    """Rank tracks that would mix well after `seed` (a dict from load_tracks)."""
-    scored = []
+def tempo_score(gap):
+    """1 at the same tempo, 0 at 8% apart, then slowly down to -1: a big jump needs a strong crate match."""
+    if gap is None:
+        return -0.5
+    return 1 - gap / 0.08 if gap <= 0.08 else -min(1.0, (gap - 0.08) / 0.2)
+
+
+def places(tracks, crates):
+    """{song base: crates and folders any copy of it is in}, and how many songs each place holds."""
+    inside = {}
+    for name, paths in crates.items():
+        for p in paths:
+            inside.setdefault(p, []).append(("crate", name))
+    where, size = {}, {}
     for t in tracks:
-        if t["path"] == seed["path"] or t["name"] == seed["name"]:
+        folder = Path(t["path"]).parent
+        where.setdefault(t["base"], set()).update([("folder", str(folder)), *inside.get(t["path"], ())])
+    for spots in where.values():
+        for s in spots:
+            size[s] = size.get(s, 0) + 1
+    return where, size
+
+
+def recommend(seed, tracks, crates, energy=None, mode="any", played=(), top=25):
+    """Rank what could follow `seed`: tempo first, then shared crates and folders, with key as a small bonus.
+
+    Songs in `played` (bases) are left out. `tracks` need group_copies(); the first copy of each song is used.
+    Returns [{"track", "score", "difficulty", "reasons"}].
+    """
+    energy, allowed = energy or {}, MODES[mode]
+    where, size = places(tracks, crates)
+    home, level = where.get(seed["base"], set()), energy.get(seed["path"])
+    skip, best = {seed["base"], *played}, {}
+    for t in tracks:
+        if t["base"] in skip:
             continue
-        k = key_score(seed["camelot"], t["camelot"])
-        b = bpm_score(seed["bpm"], t["bpm"])
-        if k == 0 or b == 0:
+        change = energy[t["path"]] - level if level and t["path"] in energy else None
+        if allowed and (change is None or not allowed[0] <= change <= allowed[1]):
             continue
-        genre_bonus = 0.05 if seed["genre"] and seed["genre"] == t["genre"] else 0.0
-        total = 0.6 * k + 0.4 * b + genre_bonus
-        scored.append((round(total, 3), k, round(b, 2), t))
-    scored.sort(key=lambda x: x[0], reverse=True)
-    seen, out = set(), []
-    for row in scored:  # the library holds several copies of some files
-        if row[3]["name"] not in seen:
-            seen.add(row[3]["name"])
-            out.append(row)
-    return out[:top]
+        gap, mult = tempo_gap(seed["bpm"], t["bpm"])
+        # sharing a small crate says more than sharing a huge one
+        shared = sorted(home & where[t["base"]], key=lambda s: (size[s], s))
+        together = min(1.0, (10 * sum(1 / (size[s] + 5) for s in shared)) ** 0.5)
+        key = key_score(seed["camelot"], t["camelot"])
+        score = tempo_score(gap) + CRATE_WEIGHT * together + KEY_WEIGHT * key
+        if t["base"] not in best or score > best[t["base"]][0]:
+            best[t["base"]] = (score, t, gap, mult, shared, key, change)
+    out = []
+    for score, t, gap, mult, shared, key, change in sorted(best.values(), key=lambda b: -b[0])[:top]:
+        reasons = []
+        crate = next((n for kind, n in shared if kind == "crate"), None)
+        if crate:
+            reasons.append(f"Same crate: {crate}")
+        elif shared:
+            reasons.append("Same folder")
+        if gap is not None and mult != 1:
+            reasons.append("Half time" if mult == 2 else "Double time")
+        if seed["camelot"] and t["camelot"]:
+            reasons.append("Same key" if key == 1 else "Key fits" if key >= 0.85 else "Key is a stretch" if key
+                           else "Key clash")
+        if change is not None:
+            reasons.append("Same energy" if change == 0 else f"Energy {level} to {level + change}")
+        out.append({"track": t, "score": round(score, 3), "reasons": reasons,
+                    "difficulty": "Tempo unknown" if gap is None else "Hard switch" if gap > 0.06
+                    else "Easy blend" if gap <= 0.03 and key >= 0.85 else "Quick cut"})
+    return out
 
 
 def find_seed(tracks, text):
