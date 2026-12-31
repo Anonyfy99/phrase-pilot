@@ -1,13 +1,17 @@
 """Add hot cues to a song's Serato tag, safely, and undo it.
 
 The song is never edited in place: a copy is changed, checked (same audio, same other tags, cues read back) and only
-then swapped in. The untouched original is kept in backups/. Existing hot cues are never moved, renamed or removed.
+then swapped in. The untouched original is kept in backups/, and the undo list names it before the swap, so a crash can't
+leave a changed song that can't be undone. Existing hot cues are never moved, renamed or removed.
 """
 import hashlib
 import json
 import os
+import stat
+import struct
 import subprocess
 import time
+from collections import Counter
 from pathlib import Path
 
 from .lock import locked
@@ -63,16 +67,78 @@ def _load(path):
     return tags
 
 
+def _blank(name, body):
+    """A text tag with no text in it. Saving drops these, which loses nothing."""
+    text, wide = body[1:], body[0] in (1, 2)
+    if name == b"TXXX":  # its text comes after a label
+        ends = [i for i in range(0, len(text), 1 + wide) if not text[i:i + 1 + wide].strip(b"\0")]
+        text = text[ends[0]:] if ends else b""
+    return name[:1] == b"T" and not text.strip(b"\0\xff\xfe")
+
+
+def _frames(path):
+    """How many of each kind of tag the file holds, blank and cue tags aside. mutagen silently skips tags it can't read, and would
+    drop them on saving, so they are counted here straight from the file."""
+    from mutagen.id3 import Frames
+    from mutagen.id3._tags import ID3Header, determine_bpi
+    from mutagen.id3._util import unsynch
+    with Path(path).open("rb") as f:
+        head = ID3Header(f)
+        data = f.read(head.size - f.tell())
+    if head.version[1] < 4 and head.f_unsynch:
+        data = unsynch.decode(data)
+    size_of = int if head.version[1] < 4 else determine_bpi(data, Frames)
+    found = Counter()
+    while len(data) > 10 and data[:4].strip(b"\0"):
+        name, size, _ = struct.unpack(">4sLH", data[:10])
+        size = size_of(size)
+        body, data = data[10:10 + size], data[10 + size:]
+        if body and not _blank(name, body) and not (name == b"GEOB" and (b"\0Serato Markers2\0" in body[:80] or b"\0Serato Markers_\0" in body[:80])):
+            found[name.decode("latin-1")] += 1
+    return found
+
+
+def _old_cues_only(path):
+    """Whether Serato's older cue tag holds a cue or loop that the newer one doesn't. Only the newer one is written."""
+    from serato_tools.track_cues_v1 import TrackCuesV1
+    from serato_tools.track_cues_v2 import TrackCuesV2
+    if OLD_CUES not in _load(path):
+        return False
+    old = [(e.type == TrackCuesV1.EntryType.LOOP, e.start_position) for e in TrackCuesV1(str(path)).entries
+           if isinstance(e, TrackCuesV1.Entry) and e.start_position_set]
+    new = [(True, e.startposition) if isinstance(e, TrackCuesV2.LoopEntry) else (False, e.position)
+           for e in TrackCuesV2(str(path)).entries or [] if isinstance(e, (TrackCuesV2.CueEntry, TrackCuesV2.LoopEntry))]
+    return any(all(loop != is_loop or abs(p - ms) > 2 for loop, p in new) for is_loop, ms in old)
+
+
+def _check_writable(path):
+    """Refuse a locked song before anything is copied: the copies would be locked too."""
+    if path.stat().st_flags & (stat.UF_IMMUTABLE | stat.SF_IMMUTABLE) or not os.access(path, os.W_OK):
+        raise ValueError("The song file is locked. Unlock it in Finder (select it, then File, Get Info), then try again.")
+    if not os.access(path.parent, os.W_OK):
+        raise ValueError("The song’s folder can’t be changed, so the song was left alone.")
+
+
+def _flush(path):
+    """Have macOS write the file out before anything relies on it."""
+    with Path(path).open("rb") as f:
+        os.fsync(f.fileno())
+
+
 def _others(path):
     """Every other tag that holds something; empty text tags are dropped on saving, which loses nothing."""
     return sorted((k, repr(v)) for k, v in _load(path).items()
                   if k not in (CUES, OLD_CUES) and any(map(str, getattr(v, "text", None) or ["x"])))
 
 
-def _edit(path, change):
-    """Apply `change(TrackCuesInfo)` to the file at `path` via a checked copy. Returns the new file's hash."""
+def _edit(path, change, ready=lambda digest: None):
+    """Apply `change(TrackCuesInfo)` to the file at `path` via a checked copy. `ready` gets the new file's hash just
+    before the swap; if it fails, the song stays as it was."""
     from serato_tools.track_cues_v2 import TrackCuesV2
-    path = Path(path)
+    path = Path(path).resolve()  # the song itself, not a link to it
+    _check_writable(path)
+    if _old_cues_only(path):
+        raise ValueError("This song has cues or loops in Serato’s older format that Phrase Pilot can’t keep, so it was left alone.")
     before = path.stat()
     tmp = path.with_name(f".phrasepilot-{os.getpid()}.mp3")
     try:
@@ -90,8 +156,15 @@ def _edit(path, change):
         # Serato ignores the new cues if the old-style tag is still there and says otherwise
         tags.pop(OLD_CUES, None)
         tags.save(str(tmp), v2_version=tags.version[1])
-        if _audio(tmp) != _audio(path):
+        end = path.read_bytes()[-128:]
+        if end[:3] == b"TAG":  # an ID3v1 tag, which saving rewrites: put the old one back
+            with tmp.open("r+b") as f:
+                f.seek(-128, os.SEEK_END)
+                f.write(end)
+        if _audio(tmp) != _audio(path) or (end[:3] == b"TAG" and tmp.read_bytes()[-128:] != end):
             raise RuntimeError("Safety check failed: the audio would have changed. The song was left alone.")
+        if _frames(path) - _frames(tmp):
+            raise ValueError("This song has a damaged or doubled tag that would have been lost, so it was left alone.")
         if _others(tmp) != _others(path):
             raise RuntimeError("Safety check failed: other tags would have changed. The song was left alone.")
         if TrackCuesV2(str(tmp)).entries != want:
@@ -99,15 +172,15 @@ def _edit(path, change):
         now = path.stat()
         if (now.st_mtime_ns, now.st_size) != (before.st_mtime_ns, before.st_size):
             raise RuntimeError("The song changed while it was being edited, so it was left alone.")
-        digest = _sha(tmp.read_bytes())
+        _flush(tmp)
+        ready(_sha(tmp.read_bytes()))
         os.replace(tmp, path)
-        return digest
     finally:
         tmp.unlink(missing_ok=True)
 
 
-def add_cues(path, cues):
-    """Put `cues` [(name, ms)] on the free pads of the file at `path`. Returns the cues added."""
+def add_cues(path, cues, ready=lambda added, digest: None):
+    """Put `cues` [(name, ms)] on the free pads of the file at `path`. Returns the cues added. `ready` as in `_edit`."""
     from serato_tools.track_cues_v2 import TrackCuesV2
     have = read_cues(path)
     free = [i for i in range(PADS) if i + 1 not in {c["pad"] for c in have}]
@@ -125,8 +198,9 @@ def add_cues(path, cues):
             for i, (n, ms) in added)], key=lambda c: c.index)
         return info
 
-    digest = _edit(path, change)
-    return [{"pad": i + 1, "ms": ms, "name": n} for i, (n, ms) in added], digest
+    done = [{"pad": i + 1, "ms": ms, "name": n} for i, (n, ms) in added]
+    _edit(path, change, lambda digest: ready(done, digest))
+    return done
 
 
 def _read_log(path):
@@ -207,23 +281,46 @@ def write(path, cues, batch=None):
 
 
 def _write(path, cues, batch):
-    log = _log()
-    if path in log:
+    log, song = _log(), Path(path).resolve()
+    if path in log and not _unchanged(log[path], song):
         raise ValueError("Phrase Pilot already added cues to this song. Undo those first.")
+    _check_writable(song)
     folder = BACKUPS / time.strftime("%Y-%m-%d")
     folder.mkdir(parents=True, exist_ok=True)
-    backup = folder / f"{_sha(path.encode())[:10]}-{time.strftime('%H%M%S')}-{Path(path).name}"
-    _clone(path, backup)
-    if _sha(backup.read_bytes()) != _sha(Path(path).read_bytes()):
+    backup = folder / f"{_sha(path.encode())[:10]}-{time.strftime('%H%M%S')}-{song.name[-100:]}"  # a long name must still fit
+    _clone(song, backup)
+    original = _sha(backup.read_bytes())
+    if original != _sha(song.read_bytes()):
         raise RuntimeError("The backup didn’t match the song, so nothing was changed.")
+    _flush(backup)
+
+    def ready(added, digest):  # the undo list first, then the song: a crash in between leaves both the song and its backup
+        _save_log({**log, path: {"backup": str(backup), "was": original, "sha": digest, "added": added,
+                                 "time": time.strftime("%Y-%m-%d %H:%M:%S"), "batch": batch}})
+
     try:
-        added, digest = add_cues(path, cues)
+        return add_cues(song, cues, ready)
     except Exception:
+        if _log() != log:
+            _save_log(log)
         backup.unlink()
         raise
-    log[path] = {"backup": str(backup), "sha": digest, "added": added, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "batch": batch}
-    _save_log(log)
-    return added
+
+
+def _unchanged(entry, song):
+    """Whether the song is still its own backup: the app stopped after writing the undo list and before the swap."""
+    try:
+        return Path(entry["backup"]).read_bytes() == song.read_bytes()
+    except OSError:
+        return False
+
+
+def _whole(entry, song):
+    """Whether the backup is still what it was when it was made. Older entries have no hash, so there the audio has to match."""
+    try:
+        return _sha(Path(entry["backup"]).read_bytes()) == entry["was"] if "was" in entry else _audio(entry["backup"]) == _audio(song)
+    except OSError:
+        return False
 
 
 def written():
@@ -241,7 +338,7 @@ def added_pads(path):
 
 
 def undo(path):
-    """Put the original back; if the song has changed since, only take out the cues that were added."""
+    """Put the original back. If the song has changed since, or the backup is damaged, only take out the cues that were added."""
     _check_closed()
     with locked(BACKUPS):
         _undo(path)
@@ -251,12 +348,18 @@ def _undo(path):
     log = _log()
     if path not in log:
         raise ValueError("There is nothing to undo for this song.")
-    entry = log[path]
-    if _sha(Path(path).read_bytes()) == entry["sha"] and Path(entry["backup"]).exists():
-        tmp = Path(path).with_name(f".phrasepilot-{os.getpid()}.mp3")
+    entry, song = log[path], Path(path).resolve()
+    _check_writable(song)
+    if _unchanged(entry, song):
+        pass  # nothing was added after all
+    elif _sha(song.read_bytes()) == entry["sha"] and _whole(entry, song):
+        tmp = song.with_name(f".phrasepilot-{os.getpid()}.mp3")
         try:
             _clone(entry["backup"], tmp)
-            os.replace(tmp, path)
+            if _sha(tmp.read_bytes()) != _sha(Path(entry["backup"]).read_bytes()):
+                raise RuntimeError("The backup couldn’t be copied back, so the song was left alone.")
+            _flush(tmp)
+            os.replace(tmp, song)
         finally:
             tmp.unlink(missing_ok=True)
     else:
@@ -266,6 +369,6 @@ def _undo(path):
             info.cues = [c for c in info.cues if (c.index, c.position, c.name) not in ours]
             return info
 
-        _edit(path, change)
+        _edit(song, change)
     del log[path]
     _save_log(log)

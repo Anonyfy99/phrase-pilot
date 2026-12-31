@@ -11,11 +11,13 @@ import { RATES } from "./rating";
 import { Energy, freeKey, Icon, openMenu, Section, Version } from "./ui";
 import type { Analysis, Info, Track } from "./types";
 
-export default function Inspector({ track, desk, copies, hideSet, hideNext, comparing, theme, onCompare, onMenu, onSelect, onAnalysis, onRate, places, onPlace }: {
+export default function Inspector({ track, desk, copies, hideSet, hideNext, comparing, theme, onCompare, onMenu, onSelect, onAnalysis, onRate, places, onPlace, onWritten }: {
   track: Track; desk: Desk; copies: Track[]; hideSet: boolean; hideNext: boolean; comparing: boolean; theme: string; onCompare: () => void;
   onMenu: (e: MouseEvent, t: Track) => void; onSelect: (path: string) => void; onAnalysis: (path: string, a: Analysis) => void; onRate: (energy: number | null) => void;
   /** Where this song would fit best in the open set. */
   places: { at: number; label: string; how: string }[]; onPlace: (at: number) => void;
+  /** The song file was changed, so the library's cue counts are out of date. */
+  onWritten: () => void;
 }) {
   const { player, setName, inSet } = desk;
   const [info, setInfo] = useState<Info | null>(null);
@@ -171,7 +173,7 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
             {busy === "analyze" ? "Listening to the song…" : "Suggest cue points"}</button>}
           {chosen.length > 0 && <button disabled={!!busy || tooMany > 0} onClick={() => setConfirming(true)}>
             {busy === "write" ? "Adding…" : `Add ${chosen.length} cue${chosen.length > 1 ? "s" : ""} to song…`}</button>}
-          {info?.can_undo && <button disabled={!!busy} onClick={() => run("undo", () => invoke("undo_cues", { path: track.path }).then(() => { setMessage("Cues taken out again."); return refresh(); }))}>
+          {info?.can_undo && <button disabled={!!busy} onClick={() => run("undo", () => invoke("undo_cues", { path: track.path }).then(() => { setMessage("Cues taken out again."); onWritten(); return refresh(); }))}>
             {busy === "undo" ? "Undoing…" : "Undo added cues"}</button>}
         </div>}
         {tooMany > 0 && <p className="quiet">{free.length ? `Only ${free.length} pad${free.length > 1 ? "s are" : " is"} free. Untick ${tooMany}.` : "All eight pads are in use."}</p>}
@@ -179,7 +181,7 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
           This changes the song file so Serato can see the cues. A backup is kept, and existing cues stay as they are. Serato has to be closed.
           <div className="actions">
             <button className="action" onClick={() => run("write", () => invoke("write_cues", { path: track.path, cues: chosen.map((c) => [c.name, c.ms]) })
-              .then(() => { setMessage("Added. The cues will be on the pads next time you load this song in Serato."); return refresh(); }))}>Add to song</button>
+              .then(() => { setMessage("Added. The cues will be on the pads next time you load this song in Serato."); onWritten(); return refresh(); }))}>Add to song</button>
             <button onClick={() => setConfirming(false)}>Cancel</button>
           </div>
         </div>}

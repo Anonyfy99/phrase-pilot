@@ -167,6 +167,12 @@ def _history(found, file):
     con.commit(); con.close()
 
 
+def places(folder):
+    """The environment that points Phrase Pilot at the library in `folder`."""
+    return {"PHRASE_PILOT_SERATO": str(folder / "_Serato_"), "PHRASE_PILOT_HISTORY": str(folder / "history.sqlite"),
+            "PHRASE_PILOT_DATA": str(folder / "data")}
+
+
 def make(folder, count=48, seconds=None):
     """Makes the library in `folder` and returns the environment that points Phrase Pilot at it."""
     folder = Path(folder).expanduser().resolve()
@@ -182,7 +188,7 @@ def make(folder, count=48, seconds=None):
     _database(found, serato)
     _crates(found[:-1], serato / "Subcrates")
     _history(found[:-1], folder / "history.sqlite")
-    return {"PHRASE_PILOT_SERATO": str(serato), "PHRASE_PILOT_HISTORY": str(folder / "history.sqlite"), "PHRASE_PILOT_DATA": str(folder / "data")}
+    return places(folder)
 
 
 if __name__ == "__main__":

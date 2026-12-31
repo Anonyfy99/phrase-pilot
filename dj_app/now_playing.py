@@ -45,7 +45,7 @@ def history(db=None):
         return plays, after
     last = None
     for session, path, start, end in rows:
-        if (end or 0) > 0 and end - start < 45:
+        if not path or start is None or ((end or 0) > 0 and end - start < 45):
             continue
         path = "/" + path.lstrip("/")
         plays[path].add(session)
@@ -75,6 +75,7 @@ def now_playing(db=None, running=None):
             " order by start_time desc, id desc").fetchall()
     finally:
         con.close()
+    rows = [r for r in rows if r["portable_id"] and r["start_time"] is not None]
     decks, seen = [], set()
     for r in rows:
         if r["deck"] in seen:

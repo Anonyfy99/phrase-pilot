@@ -1,4 +1,4 @@
-"""The version is written in four files. Check that they agree, change them together, or print the release notes.
+"""The version is written in five files, six times. Check that they agree, change them together, or print the release notes.
 
     .venv/bin/python tools/version.py              say it
     .venv/bin/python tools/version.py v0.2.0       stop unless it is 0.2.0 everywhere, changelog included
@@ -52,7 +52,7 @@ The app as a whole is under the GNU GPL, version 3 or later; Phrase Pilot's own 
 if __name__ == "__main__":
     ask = sys.argv[1:]
     if ask[:1] == ["--set"]:
-        if not re.fullmatch(r"\d+\.\d+\.\d+", ask[1]):
+        if len(ask) != 2 or not re.fullmatch(r"\d+\.\d+\.\d+", ask[1]):
             sys.exit("A version looks like 0.2.0")
         for file, before in PLACES:
             file.write_text(re.sub(re.escape(before) + r'[^"]+"', lambda m, b=before: f'{b}{ask[1]}"', file.read_text(), count=1))

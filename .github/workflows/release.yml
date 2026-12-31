@@ -3,14 +3,14 @@
 name: Release
 on:
   push: { tags: ["v*"] }
-permissions: { contents: read }
+permissions: {}
 
 jobs:
-  build:
-    name: Build a draft release
+  build:  # runs other people's code (packages and their build scripts), so it may only read
+    name: Build and try it
     runs-on: macos-26
     timeout-minutes: 40
-    permissions: { contents: write, id-token: write, attestations: write }
+    permissions: { contents: read }
     steps:
       # no caches here: everything in a release is made from scratch
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,12 +27,26 @@ jobs:
         working-directory: phrase-pilot-app
       - run: python -m unittest
       - run: PYTHON=python tools/build_release.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: release, path: "dist/release/*", if-no-files-found: error, compression-level: 0 }
+
+  draft:  # may write to the releases page, so it only runs GitHub's own tools
+    name: Leave it as a draft
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: { contents: write, id-token: write, attestations: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: release, path: release }
+      - run: cd release && sha256sum -c SHA256SUMS.txt
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: ${{ !github.event.repository.private }}
-        with: { subject-path: "dist/release/Phrase-Pilot-*" }
-      - name: Leave it as a draft
-        env: { GH_TOKEN: "${{ github.token }}" }
+        with: { subject-path: "release/Phrase-Pilot-*" }
+      - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
-          python tools/version.py --notes > notes.md
-          gh release create "$GITHUB_REF_NAME" dist/release/* --draft --prerelease --verify-tag \
+          python3 tools/version.py --notes > notes.md
+          gh release create "$GITHUB_REF_NAME" release/* --draft --prerelease --verify-tag \
             --title "Phrase Pilot ${GITHUB_REF_NAME#v} (beta)" --notes-file notes.md

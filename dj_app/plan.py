@@ -4,7 +4,9 @@ It sees one line of text per song (never the audio) and answers with song number
 """
 import copy
 import json
+import os
 from contextlib import contextmanager
+from urllib.parse import urlsplit
 
 MODEL = "claude-opus-5-6"
 PRICE = {"input": 4, "write": 5, "read": 0.2, "output": 20}  # dollars per million tokens, December 2026
@@ -91,8 +93,11 @@ def keep_locked(out, items, sections):
 
 
 def client(key):
+    """Talks to Anthropic, or to a stand-in on this Mac for the tests. Other addresses in the environment are ignored."""
     import anthropic
-    return anthropic.Anthropic(api_key=key)
+    base = os.environ.get("ANTHROPIC_BASE_URL", "")
+    here = urlsplit(base).hostname in ("localhost", "127.0.0.1")
+    return anthropic.Anthropic(api_key=key, base_url=base if here else "https://api.anthropic.com")
 
 
 @contextmanager

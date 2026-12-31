@@ -15,6 +15,9 @@
 *.wav
 *.flac
 *.ogg
+*.opus
+*.session
+history.database
 *.crate
 *.sqlite*
 database V2
@@ -27,6 +30,7 @@ _Serato_/
 *.p12
 *.cer
 *.mobileprovision
+.claude/
 # environments and builds
 .venv/
 __pycache__/

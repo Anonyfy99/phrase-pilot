@@ -22,7 +22,7 @@ def load():
         try:
             s = json.loads(f.read_text())
             good.append(_clean(s))
-        except (ValueError, KeyError, TypeError, OSError):
+        except (ValueError, KeyError, TypeError, AttributeError, OSError):
             bad.append(f.name)
     return {"sets": sorted(good, key=lambda s: s["created"]), "unreadable": bad}
 

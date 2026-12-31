@@ -48,12 +48,14 @@ The weights were chosen with `tools/evaluate_suggestions.py`, which replays song
 Adding cues is the only thing that changes your music. `serato_write.py` does it in this order:
 
 1. Stop if Serato is open. If that can't be determined, it counts as open.
-2. Copy the song to `backups/` and check that the copy is identical.
-3. Make the change on a second copy beside the song. New cues only go on free pads.
-4. Read that copy back. The audio must be identical, every other tag must be the same, and the cues must be the ones asked for.
-5. Check that the song hasn't changed in the meantime, then swap the copy in with one atomic rename.
+2. Stop if the song is locked, or has cues in Serato's older format that would be lost.
+3. Copy the song to `backups/` and check that the copy is identical.
+4. Make the change on a second copy beside the song. New cues only go on free pads.
+5. Read that copy back. The audio must be identical, every other tag must still be there and read the same, and the cues must be the ones asked for. Tags are also counted straight from the file, because the tag library skips ones it can't read. Only text tags with no text in them may disappear.
+6. Check that the song hasn't changed in the meantime and add it to the undo list, so that a crash can't leave a changed song without an undo.
+7. Swap the copy in with one atomic rename.
 
-If any step fails, the song is left alone. Undo puts the original back. If the song has been changed since, undo removes only the cues that were added. The list of changes is kept in two copies, and if both are damaged the app refuses to write or undo rather than guess.
+If any step fails, the song is left alone. Undo puts the original back, after checking that the backup is still whole. If it isn't, or the song has been changed since, undo removes only the cues that were added. The list of changes is kept in two copies, and if both are damaged the app refuses to write or undo rather than guess.
 
 One tag is dropped on purpose: `Serato Markers_`, the older copy of the cues, because Serato would otherwise ignore the new ones.
 
@@ -63,9 +65,9 @@ Exporting a crate writes a temporary file, reads it back, and links it into plac
 
 Song tags, file names, crate names and AI answers are all treated as untrusted text.
 
-**The window.** The content security policy allows no remote scripts, pages, images or connections. The window can only call the commands listed in `lib.rs`, show a file in Finder and open a web link. It can play only the files in your Serato library, which the shell allows one by one.
+**The window.** The content security policy allows no remote scripts, pages, images or connections. Beyond Tauri's own window functions, it can only call the commands listed in `lib.rs`, show a file in Finder and open an https:// link. It can play only the files in your Serato library, which the shell allows one by one.
 
-**The network.** The only requests go from the Python side to the AI service you connected, when you check a key or ask for a set. Addresses must use `https://`, except for a model on this Mac. For services other than Claude, which uses Anthropic's own library, redirects are refused so that a key can't be carried to another address. A key that looks like it belongs to one company is not sent to another.
+**The network.** The only requests go from the Python side to the AI service you connected, when you check a key or ask for a set. Addresses must use `https://`, except for a model on this Mac, which is never reached through a proxy. For services other than Claude, which uses Anthropic's own library, redirects are refused so that a key can't be carried to another address. For the services in the list, a key that looks like another company's is refused. With "Another service", the key goes to the address you type, whatever it looks like.
 
 ### The API key
 

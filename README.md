@@ -79,7 +79,7 @@ Adding cues and exporting need Serato to be closed, because Serato can overwrite
 Open **Settings**, then **AI service**, and paste an API key. You can use Claude, OpenAI, Google Gemini, OpenRouter, xAI, Groq, Mistral, DeepSeek, or another service with an OpenAI-compatible address, including a model running on your Mac. You pay the service directly, under its terms.
 
 - **Where the key is kept:** in the macOS Keychain. It is never written to a file. See the [limits of that](docs/architecture.md#the-api-key).
-- **What is sent, only when you ask for a set:** your request; each song's title, artist, tempo, key, energy, length, genre, year and play count; your crate names; and the current set with its notes and section names.
+- **What is sent, only when you ask for a set:** your request; each song's title, artist, tempo, key, energy, length, genre, year, play count and the crates it is in; your crate names; and the current set with its notes, section names, locked songs, planned length and clean-only choice.
 - **What is never sent:** audio, artwork and file locations. A song with no title tag is listed by its file name, so that name is sent.
 
 There is no account, no analytics and no other network use. **The planner has only been tested against stand-in services, never a real one**, so treat its first results with care.
@@ -89,8 +89,8 @@ There is no account, no analytics and no other network use. **The planner has on
 | Keys | |
 |---|---|
 | ↑ ↓ | Move through songs |
-| Space | Play or pause |
-| 1 to 8 | Play from a hot cue |
+| Space | Play or pause, with the song panel or a cue review open |
+| 1 to 8 | Play from a hot cue, with the song panel open |
 | Return | Add to the set |
 | C | Compare the list with a song |
 | ⌘K | Find anything |
@@ -111,7 +111,8 @@ There is no account, no analytics and no other network use. **The planner has on
 - **Suggestions were tuned on one library.** Replaying 366 later song changes from that DJ's history, the song really played next was in the top 10 46% of the time. Counting only crates that existed before each set, it was 39%. Expect different results with yours.
 - **Energy is a rough estimate** from the sound, often too low for sparse songs. You can set it yourself for any song.
 - **Exported crates have been checked file by file, but nobody has confirmed one inside Serato yet.** Existing crates are not touched.
-- **Cues work in MP3 files only.** Other formats are listed, play and get suggestions. M4A and MP4 files have no waveform.
+- **Cues work in MP3 files only.** Other formats are listed, play and get suggestions. M4A, MP4 and AAC files have no waveform and no energy estimate.
+- **Some MP3 files are left alone**, with the reason shown: locked files, tags in the old ID3v2.2 format, damaged tags that would be lost, and cues that only exist in Serato's older format.
 - **Sets with songs on an external drive can't be exported.**
 - It reads the Serato library in your Music folder. Libraries kept on another drive, rekordbox, Traktor, Windows and Intel Macs are not supported.
 - "Clean" means a file name or you said so. The app does not listen to lyrics.
@@ -143,7 +144,7 @@ Run the tests:
 (cd phrase-pilot-app && npm test && npm run build)
 ```
 
-Build the app and installer, with Serato closed. The script packs Python and `dj_app/` into one program, puts it inside the app, and tries the result on a demo library.
+Build the app and installer, with Serato closed and an internet connection. The script packs Python and `dj_app/` into one program, puts it inside the app, and tries the result on a demo library.
 
 ```bash
 tools/build_release.sh
@@ -164,9 +165,9 @@ The results are in `dist/release/`.
 
 [docs/architecture.md](docs/architecture.md) explains the parts, how songs are changed safely and the security model.
 
-**Your files.** The installed app keeps sets, ratings, song backups and measurements in `~/Library/Application Support/Phrase Pilot`. Run from source, it keeps them in the project folder, in folders Git ignores. Back up `sets` and `backups`: they can't be made again.
+**Your files.** The installed app keeps sets, ratings, song backups and measurements in `~/Library/Application Support/Phrase Pilot`. Run from source, it keeps them in the project folder, in folders Git ignores. Back up `sets` and `backups`: they can't be made again. The window's layout, saved filters and pinned crates are kept by macOS in `~/Library/WebKit/app.phrasepilot.desktop`.
 
-**Removing it.** Remove your API key in Settings, delete the app, then delete that folder. Undo any cues you don't want first, because undoing needs the backups.
+**Removing it.** Remove your API key in Settings, delete the app, then delete both folders. Undo any cues you don't want first, because undoing needs the backups.
 
 ## Contributing
 

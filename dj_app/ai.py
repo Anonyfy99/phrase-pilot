@@ -193,7 +193,8 @@ def _open(link, path, body=None, timeout=30):
 
     import truststore  # the Mac's own certificates: Python from python.org and the installed app have none of their own
     secure = urllib.request.HTTPSHandler(context=truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT))
-    return urllib.request.build_opener(_NoRedirect, secure).open(r, timeout=timeout)
+    direct = [urllib.request.ProxyHandler({})] if _on_this_mac(link["base"]) else []  # a model on this Mac is never reached through a proxy
+    return urllib.request.build_opener(_NoRedirect, secure, *direct).open(r, timeout=timeout)
 
 
 def _said(body):

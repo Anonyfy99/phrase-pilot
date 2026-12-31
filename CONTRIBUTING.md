@@ -39,7 +39,7 @@ Text in the app is plain and short. It says what happened and what to do next, w
 
 ## Releasing (maintainer)
 
-1. Change the version with `.venv/bin/python tools/version.py --set 0.2.0`, and describe it in `CHANGELOG.md`.
+1. Change the version with `.venv/bin/python tools/version.py --set 0.2.0`, and describe it in `CHANGELOG.md`. If a dependency changed, run `tools/build_release.sh` and commit the new `THIRD_PARTY_LICENSES.txt`; otherwise leave that file as it was.
 2. Merge that, then push a tag: `git tag v0.2.0 && git push origin v0.2.0`.
 3. GitHub builds it and leaves a draft on the releases page. Download the installer from there, try it on a Mac, then publish the draft.
 

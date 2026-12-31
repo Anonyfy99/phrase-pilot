@@ -22,4 +22,5 @@ The design, including its known limits, is described under [Security model](docs
 ## Already known
 
 - The app is not signed with an Apple developer certificate and is not notarized. Download it only from this repository, and compare the checksum on the release page.
+- The library that decodes MP3 files, mpg123 1.32.3, has a known flaw ([CVE-2024-10573](https://nvd.nist.gov/vuln/detail/CVE-2024-10573)) that a specially made MP3 might use to crash the app or run code. It is fixed in mpg123 1.32.8, but the newest python-soundfile still carries the older one. Be careful with files from people you don't trust.
 - Other software running as you may be able to read the API key through macOS's `security` command. Use a key with a spending limit.
