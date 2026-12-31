@@ -1,0 +1,73 @@
+use std::path::PathBuf;
+use std::process::Command;
+
+/// The Phrase-Pilot folder (two levels above src-tauri), fixed at compile time.
+/// This is a development setup: a distributable build would need Python bundled.
+fn project_root() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// Runs one bridge.py command off the UI thread and returns its JSON output.
+async fn bridge(args: Vec<String>) -> Result<serde_json::Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let root = project_root();
+        let out = Command::new(root.join(".venv/bin/python"))
+            .arg(root.join("bridge.py"))
+            .args(&args)
+            .output()
+            .map_err(|e| format!("Could not start Python: {e}"))?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
+        }
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("Unexpected Python output: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn library() -> Result<serde_json::Value, String> {
+    bridge(vec!["library".into()]).await
+}
+
+#[tauri::command]
+async fn detail(path: String) -> Result<serde_json::Value, String> {
+    bridge(vec!["detail".into(), path]).await
+}
+
+#[tauri::command]
+async fn write_cues(path: String, cues: Vec<(String, u32)>) -> Result<serde_json::Value, String> {
+    let cues = serde_json::to_string(&cues).map_err(|e| e.to_string())?;
+    bridge(vec!["write".into(), path, cues]).await
+}
+
+#[tauri::command]
+async fn undo_cues(path: String) -> Result<serde_json::Value, String> {
+    bridge(vec!["undo".into(), path]).await
+}
+
+#[tauri::command]
+async fn now_playing() -> Result<serde_json::Value, String> {
+    bridge(vec!["now".into()]).await
+}
+
+#[tauri::command]
+async fn live_matches() -> Result<serde_json::Value, String> {
+    bridge(vec!["live".into()]).await
+}
+
+#[tauri::command]
+async fn analyze(path: String) -> Result<serde_json::Value, String> {
+    bridge(vec!["analyze".into(), path]).await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            library, detail, analyze, write_cues, undo_cues, now_playing, live_matches
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

@@ -1,0 +1,9 @@
+# personal data and songs
+results/
+backups/
+test_copies/
+*.mp3
+# environments and builds
+.venv/
+__pycache__/
+.DS_Store
