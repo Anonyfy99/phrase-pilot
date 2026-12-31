@@ -47,6 +47,9 @@ jobs:
         with: { subject-path: "release/Phrase-Pilot-*" }
       - env: { GH_TOKEN: "${{ github.token }}" }
         run: |
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            echo "::error::There is already a release for $GITHUB_REF_NAME. Delete it first, or use a new version."; exit 1
+          fi
           python3 tools/version.py --notes > notes.md
           gh release create "$GITHUB_REF_NAME" release/* --draft --prerelease --verify-tag \
             --title "Phrase Pilot ${GITHUB_REF_NAME#v} (beta)" --notes-file notes.md

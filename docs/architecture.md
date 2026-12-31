@@ -51,7 +51,7 @@ Adding cues is the only thing that changes your music. `serato_write.py` does it
 2. Stop if the song is locked, or has cues in Serato's older format that would be lost.
 3. Copy the song to `backups/` and check that the copy is identical.
 4. Make the change on a second copy beside the song. New cues only go on free pads.
-5. Read that copy back. The audio must be identical, every other tag must still be there and read the same, and the cues must be the ones asked for. Tags are also counted straight from the file, because the tag library skips ones it can't read. Only text tags with no text in them may disappear.
+5. Read that copy back. The audio must be identical, every other tag must still be there and read the same, and the cues must be the ones asked for. Tags are also compared straight from the file, because the tag library skips ones it can't read. Only text tags with no text in them may disappear.
 6. Check that the song hasn't changed in the meantime and add it to the undo list, so that a crash can't leave a changed song without an undo.
 7. Swap the copy in with one atomic rename.
 

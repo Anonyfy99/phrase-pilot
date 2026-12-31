@@ -34,6 +34,7 @@ class Copies(unittest.TestCase):
 
     def test_labels_do_not_hide_a_remix(self):
         self.assertTrue(self.same(("Halo (Kemix Remix Clean)", "X"), ("Halo (Kemix Remix)", "X")))
+        self.assertTrue(self.same(("Halo (Kemix Remix Radio Edit)", "X"), ("Halo (Kemix Extended Remix)", "X")))
         for other in ("Halo (Kemix Remix Clean)", "Halo (Radio Live)", "Halo (Acoustic) (Clean)", "Halo (Kemix Edit)"):
             self.assertFalse(self.same((other, "X"), ("Halo", "X")), other)
         for same in ("Halo (Radio Edit)", "Halo (Extended Mix)", "Halo (Original Mix)", "Halo (Clean Version)", "Halo (Intro Clean)"):

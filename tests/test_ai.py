@@ -129,6 +129,16 @@ class Keys(Base):
     def test_models_worth_offering_newest_first(self):
         self.assertEqual([m["id"] for m in ai.check("other", GOOD, self.base + "/chat/completions/")], ["new", "slash", "old"])
 
+    def test_a_model_on_this_mac_is_not_reached_through_a_proxy(self):
+        with mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:9", "no_proxy": ""}):
+            self.assertTrue(ai.check("other", GOOD, self.base))
+
+    def test_claude_keys_only_go_to_anthropic(self):
+        from dj_app import plan
+        for base in ("https://example.com", "http://10.0.0.1:8080", "http://localhost.example.com"):
+            with mock.patch.dict(os.environ, {"ANTHROPIC_BASE_URL": base}):
+                self.assertEqual(plan.client("sk-ant-test").base_url.host, "api.anthropic.com")
+
     def test_keys_never_go_to_the_wrong_place(self):
         for provider, key, words in (("openai", "sk-ant-abcdefghijk", "key for Claude"), ("anthropic", "sk-or-v1-abcdefgh", "key for OpenRouter"),
                                      ("google", "gsk_abcdefghijk", "key for Groq"), ("mistral", 'abcdefgh"\ndelete', "look like an API key"),
