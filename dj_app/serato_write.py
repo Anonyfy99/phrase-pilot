@@ -60,8 +60,11 @@ def _audio(path):
 
 
 def _load(path):
-    from mutagen.id3 import ID3
-    tags = ID3(str(path), translate=False)
+    from mutagen.id3 import ID3, ID3NoHeaderError
+    try:
+        tags = ID3(str(path), translate=False, load_v1=False)  # else an ID3v1 tag at the end would be copied into this one
+    except ID3NoHeaderError:
+        raise ValueError("This file has no ID3 tag at its start, so cues can’t be added safely.") from None
     if tags.version[1] not in (3, 4):
         raise ValueError("This file uses an old tag format that can’t be edited safely.")
     return tags

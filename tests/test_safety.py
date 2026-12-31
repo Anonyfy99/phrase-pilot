@@ -142,6 +142,11 @@ class Songs(Temp):
         w.undo(str(self.song))
         self.assertEqual((self.song.read_bytes(), w.written()), (before, {}))
 
+    def test_song_without_tags(self):
+        data = self.song.read_bytes()
+        self.song.write_bytes(data[10 + sum(b << s for b, s in zip(data[6:10], (21, 14, 7, 0), strict=True)):])
+        self.refused("no ID3 tag")
+
     def test_locked_song(self):
         os.chflags(self.song, stat.UF_IMMUTABLE)
         self.addCleanup(lambda: os.chflags(self.song, 0))
@@ -163,8 +168,9 @@ class Songs(Temp):
         with self.song.open("ab") as f:
             f.write(end)
         before = self.song.read_bytes()
+        tags = w._frames(self.song)
         w.write(str(self.song), CUE)
-        self.assertEqual(self.song.read_bytes()[-128:], end)
+        self.assertEqual((self.song.read_bytes()[-128:], w._frames(self.song)), (end, tags))
         w.undo(str(self.song))
         self.assertEqual(self.song.read_bytes(), before)
 
