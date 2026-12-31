@@ -9,7 +9,7 @@ type Column = { id: ColumnId; label: string; width: number; min: number; right?:
 export const COLUMNS: Column[] = [
   { id: "title", label: "Title", width: 260, min: 150 },
   { id: "artist", label: "Artist", width: 150, min: 70 },
-  { id: "mix", label: "Mix", width: 134, min: 110, tip: "Tempo difference and key against the song you’re comparing to" },
+  { id: "mix", label: "Mix", width: 142, min: 110, tip: "Tempo difference and key against the song you’re comparing to" },
   { id: "bpm", label: "BPM", width: 58, min: 48, right: true },
   { id: "key", label: "Key", width: 46, min: 40, right: true, tip: "Camelot key" },
   { id: "energy", label: "Energy est.", width: 88, min: 60, tip: "1 to 10. An estimate of how dense it sounds, often too low for sparse songs that fill floors" },

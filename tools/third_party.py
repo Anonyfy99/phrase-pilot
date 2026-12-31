@@ -199,6 +199,10 @@ def python_side():
         extra = [read(web(SPDX + "Apache-2.0.txt"))] if "Apache" in licence else []
         add(name, version, licence, source, texts_in(archive(source, sha), wanted) + extra, "soundfile")
 
+    same = lambda name: re.sub(r"[-_.]+", "-", name).lower()
+    pinned = {same(line.split("==")[0]) for line in (ROOT / "requirements.txt").read_text().splitlines() if "==" in line}
+    if extra := sorted(p.metadata["Name"] for p in files if same(p.metadata["Name"]) not in pinned | {"pyinstaller"}):
+        sys.exit(f"Packed, but not in requirements.txt: {', '.join(extra)}. Exclude it in backend.spec, or pin it.")
     for package, own in sorted(files.items(), key=lambda p: p[0].metadata["Name"].lower()):
         name, version = package.metadata["Name"], package.version
         texts = [read(package.locate_file(f).read_bytes()) for f in sorted(package.files) if is_licence(f)]

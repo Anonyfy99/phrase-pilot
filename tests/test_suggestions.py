@@ -27,6 +27,18 @@ class Copies(unittest.TestCase):
         self.assertFalse(self.same(("Alone", "Barno Bay"), ("Alone", "Neon Harbour")))
         self.assertFalse(self.same(("Alone", "Barno Bay"), ("Alone (Kemix Remix)", "Barno Bay")))
 
+    def test_other_alphabets(self):
+        titles = (("Белая ночь", "Весна"), ("Синий поезд", "Весна"), ("푸른 밤", "하늘"), ("하얀 길", "하늘"), ("夜の道", "空"), ("朝の道", "空"))
+        self.assertEqual(len({song_id(*t) for t in titles}), len(titles))
+        self.assertTrue(self.same(("Белая ночь (Clean)", "Весна"), ("Белая Ночь", "весна")))
+
+    def test_labels_do_not_hide_a_remix(self):
+        self.assertTrue(self.same(("Halo (Kemix Remix Clean)", "X"), ("Halo (Kemix Remix)", "X")))
+        for other in ("Halo (Kemix Remix Clean)", "Halo (Radio Live)", "Halo (Acoustic) (Clean)", "Halo (Kemix Edit)"):
+            self.assertFalse(self.same((other, "X"), ("Halo", "X")), other)
+        for same in ("Halo (Radio Edit)", "Halo (Extended Mix)", "Halo (Original Mix)", "Halo (Clean Version)", "Halo (Intro Clean)"):
+            self.assertTrue(self.same((same, "X"), ("Halo", "X")), same)
+
     def test_clean_and_dirty_and_tempo_stay_apart(self):
         a = group_copies([track("Halo (Clean)"), track("Halo (Dirty)"), track("Halo"), track("Halo", 128.0, folder="n"),
                           track("Halo", 50.0, folder="o")])

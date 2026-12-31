@@ -43,6 +43,8 @@ def load_tracks(db_path=DEFAULT_DB):
             bpm = float(bpm_s) if bpm_s else 0.0
         except ValueError:
             bpm = 0.0
+        if not 0 < bpm < 1000:  # also "nan" and "inf", which can't be written as JSON
+            bpm = 0.0
         key = t.get_value(F.KEY, str) if F.KEY in t.fields else None
         genre, title, artist, length, year, album = (t.get_value(f, str) if f in t.fields else None
                                                      for f in (F.GENRE, F.TITLE, F.ARTIST, F.LENGTH, F.YEAR, F.ALBUM))

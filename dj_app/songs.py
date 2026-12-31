@@ -6,13 +6,15 @@ from collections import defaultdict
 _NOT = r"(?!\w)"
 # words that make a bracketed part a different recording rather than a label
 _DIFFERENT = re.compile(r"\b(remix|rmx|refix|mashup|bootleg|blend|flip|cover|live|acoustic|instrumental|acapella|"
-                        r"sped|slowed|pt|part|version|mix|edit|transition)\b")
+                        r"sped|slowed|pt|part|transition)\b")
+_MAYBE = re.compile(r"\b(version|mix|edit)\b")  # "Kemix Edit" is another recording, "Radio Edit" is a label
 _PLAIN = re.compile(r"\b(original|radio|extended|album|intro|outro|clean|dirty|main|single|explicit)\b")
 _FEAT = re.compile(r"\b(feat|ft|featuring|with)\b" + _NOT + r".*")
 
 
 def _fold(text):
-    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode() or text
+    """Lower case without accents, in any alphabet."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     return text.lower().replace("&", " and ")
 
 
@@ -31,7 +33,8 @@ def song_id(title, artist):
     parts = re.findall(r"[(\[]([^)\]]*)[)\]]", title)
     core = _FEAT.sub("", re.sub(r"[(\[][^)\]]*[)\]]?", " ", title))
     extra = [_FEAT.sub("", p) for p in parts]
-    extra = sorted(_squash(p) for p in extra if _DIFFERENT.search(p) and not _PLAIN.search(p))
+    extra = sorted(_squash(_PLAIN.sub("", p)) for p in extra
+                   if _DIFFERENT.search(p) or (_MAYBE.search(p) and not _PLAIN.search(p)))
     return "|".join([_squash(core) or _squash(title), _squash(first), *extra])
 
 

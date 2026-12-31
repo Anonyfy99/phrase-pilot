@@ -27,10 +27,12 @@
 
 Only `write`, `undo`, `write-many` and `undo-many` change a song. Only `export-set` writes to Serato's library, and only a new crate file.
 """
+import errno
 import json
 import multiprocessing
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -60,7 +62,7 @@ def seconds(text):
         total = 0.0
         for part in text.split(":"):
             total = total * 60 + float(part)
-        return total or None
+        return total if 0 < total < 1e6 else None  # also not "nan" or "inf"
     except ValueError:
         return None
 
@@ -292,21 +294,41 @@ def write_cues(path, cues):
     return write(track["local"], json.loads(cues))
 
 
+def plain(e):
+    """What went wrong, in words a DJ can use."""
+    if isinstance(e, subprocess.CalledProcessError):
+        said = (e.stderr or b"").decode(errors="replace") if isinstance(e.stderr, bytes) else e.stderr or ""
+        return FULL if "No space left" in said else "A file couldn’t be copied, so nothing was changed. Check that the disk isn’t full or read-only."
+    if isinstance(e, OSError):
+        if e.errno in (errno.ENOSPC, errno.EDQUOT):
+            return FULL
+        where = f" “{Path(str(e.filename)).name}”" if e.filename else ""
+        if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+            return f"macOS didn’t let Phrase Pilot use{where or ' a file'}. It may be locked, or on a disk that can’t be changed."
+        if e.errno == errno.ENOENT:
+            return f"The file{where} isn’t there any more. Reload the library and try again."
+    return str(e) or type(e).__name__
+
+
+FULL = "The disk is full, so nothing was changed. Free some space and try again."
+
+
 def _each(songs, job):
     """Runs job(song, local path) for each; one song's problem doesn't stop the others. [{"path", "error"}]"""
     from dj_app.serato_write import _check_closed
+    _check_closed()
     tracks, out = {t["path"]: t for t in load_tracks()}, []
     for s in songs:
-        _check_closed()  # if Serato opens halfway, stop
         t, error = tracks.get(s["path"]), None
         try:
+            _check_closed()  # if Serato opens halfway, the rest is left alone and the songs already done are still reported
             if t is None or t["status"] != "ok":
                 raise ValueError("The song isn’t on this Mac.")
             if no_cues(t):
                 raise ValueError("Not an MP3")
             job(s, t["local"])
         except Exception as e:
-            error = str(e) or type(e).__name__
+            error = plain(e)
         out.append({"path": s["path"], "error": error})
     return out
 
@@ -440,7 +462,7 @@ def main():
                "draft-set": draft_set, "ai": ai_state, "check-key": check_key, "save-key": save_key, "remove-key": remove_key,
                "backups": backups, "tidy-backups": tidy_backups}[cmd](*args)
     except Exception as e:
-        sys.exit(str(e) or type(e).__name__)
+        sys.exit(plain(e))
     json.dump(out, sys.stdout)
 
 

@@ -486,7 +486,7 @@ export default function App() {
         <aside aria-label="Selected song">
           {track ? <Inspector key={track.path} track={track} desk={desk} copies={copies.get(track.song) ?? []} hideSet={view === "set"} hideNext={view === "live"} theme={look}
               comparing={compared === track.path} onCompare={() => toggleCompare(track.path)} onMenu={songMenu} onSelect={setSelected} onAnalysis={saveAnalysis}
-              onRate={(energy) => { mark([track], { energy }).catch((e) => setLoadError(`Couldn’t save that: ${e}`)); }} places={view === "live" ? [] : places} onPlace={placeSong} />
+              onRate={(energy) => { mark([track], { energy }).catch((e) => setLoadError(`Couldn’t save that: ${e}`)); }} places={view === "live" ? [] : places} onPlace={placeSong} onWritten={load} />
             : <div className="blank"><p>Select a song to hear it, plan its cues and see what mixes after it.</p>
               <p>To start a set, press ⌘N, or right-click a crate and choose “Make a set from this crate”.</p>
               <Shortcuts /></div>}

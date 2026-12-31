@@ -83,6 +83,10 @@ class NowPlaying(unittest.TestCase):
         d = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, d)
         db = d / "m.sqlite"
         shutil.copy(DB, db)
+        con = sqlite3.connect(db)
+        for table in ("history_session", "history_entry"):
+            con.execute(f"update {table} set end_time = start_time + 100 where end_time is null or end_time <= 0")  # noqa: S608
+        con.commit(); con.close()
         self.assertEqual(now_playing(db, True)["decks"], [])  # the last session has ended
         self.assertFalse(now_playing(db, False)["running"])
         con = sqlite3.connect(db)  # stays open, as Serato would
