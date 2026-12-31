@@ -43,7 +43,7 @@ def version_label(*names):
     """
     found = set()
     for name in names:
-        name = re.sub(r"\.mp3$", "", _fold(name))
+        name = re.sub(r"\.(mp3|m4a|mp4|aac|aiff?|wav|flac|ogg)$", "", _fold(name))
         parts = [_FEAT.sub("", p) for p in re.findall(r"[(\[]([^)\]]*)", name)]
         parts += re.findall(r"(?:-|[)\]])\s*((?:clean|dirty|explicit)\b\W*(?:\d.*)?)$", name)
         for p in parts:

@@ -78,9 +78,10 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
   };
   const shapes = (only?: string): MenuItem[] => [
     { head: only === undefined ? (sections.length ? "Smoother transitions, inside each section" : "Smoother transitions") : "Smoother transitions in this section" },
+    { label: "Best tempo and key flow", run: () => smooth("smooth", only) },
+    { head: "Using energy, which is an estimate unless you rated the song" },
     { label: "Keep the energy curve", run: () => smooth("shape", only) },
-    { label: only === undefined && sections.length ? "Build each section to a peak" : "Build to a peak", run: () => smooth("build", only) },
-    { label: "Best tempo and key flow only", run: () => smooth("smooth", only) }];
+    { label: only === undefined && sections.length ? "Build each section to a peak" : "Build to a peak", run: () => smooth("build", only) }];
   /** What the song menu offers on top, inside a set. */
   const placing = (i: number): MenuItem[] => [
     { label: items[i].lock ? "Unlock its place" : "Lock in place", keys: "L", run: () => lock((x) => x.path === items[i].path, !items[i].lock) },

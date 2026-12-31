@@ -1,7 +1,7 @@
 /* Graphite surfaces, one accent. Color otherwise only carries meaning: energy, fit and cues. */
 :root {
   --bg: #111316; --side: #181b20; --raised: #22262c; --well: #0c0e10; --hover: #1d2126; --line: #272b32; --line-strong: #3a4048;
-  --text: #e8ebef; --dim: #a3abb6; --faint: #8d96a2;
+  --text: #e8ebef; --dim: #a3abb6; --faint: #98a1ad;
   --accent: #c4f56a; --on-accent: #12160a; --select: #2a3320; --mark: #20262a;
   --good: #8fd672; --ok: #e8bd4f; --bad: #f07f73; --low: #5fa8d3; --mid: #e0b548; --high: #ef7d57;
   --wave-low: #3f6ea8; --wave-mid: #8fb4c9; --wave-high: #eef2f5; --bar: #5c6570; --phrase: rgb(232 235 239 / .28); --zone: rgb(196 245 106 / .13);
@@ -9,7 +9,7 @@
 }
 :root[data-theme="light"] {
   --bg: #f7f8f9; --side: #eceef1; --raised: #ffffff; --well: #ffffff; --hover: #e9ecef; --line: #d9dde2; --line-strong: #b9c0c9;
-  --text: #15181c; --dim: #4b545f; --faint: #5d6570;
+  --text: #15181c; --dim: #4b545f; --faint: #565e69;
   --accent: #46700a; --on-accent: #ffffff; --select: #dcebbf; --mark: #e6ecd9;
   --good: #2a701b; --ok: #8a5c00; --bad: #b93224; --low: #2b78a8; --mid: #a87400; --high: #c24a22;
   --wave-low: #7fa3cf; --wave-mid: #3f6e96; --wave-high: #14293d; --bar: #8d96a1; --phrase: rgb(21 24 28 / .3); --zone: rgb(70 112 10 / .14);

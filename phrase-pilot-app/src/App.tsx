@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { anyFilter, decade, filterTracks, nearMatches, NO_FILTERS, oneCopyEach, PROVEN, searchText, yearOf, type Filters } from "./filter";
+import { anyFilter, decade, filterTracks, nearMatches, NO_CRATE, NO_FILTERS, oneCopyEach, PROVEN, searchText, yearOf, type Filters } from "./filter";
 import { compare, NO_REC, type RecFilter } from "./mix";
 import Inspector from "./Inspector";
 import Live from "./Live";
@@ -45,6 +45,7 @@ export default function App() {
   const [systemDark, setSystemDark] = useState(() => matchMedia("(prefers-color-scheme: dark)").matches);
   const [allCopies, setAllCopies] = usePersist("allCopies", false);
   const [selected, setSelected] = useState<string | null>(null);
+  const [belongs, setBelongs] = useState<{ crate: string; paths: string[] | null; ranked: boolean } | null>(null);  // songs that may belong in a crate; paths: null while looking
   const [marks, setMarks] = useState<Set<string>>(new Set());
   const [compared, setCompared] = useState<string | null>(null);
   const [wish, setWish] = useState<RecFilter>(NO_REC);
@@ -99,7 +100,11 @@ export default function App() {
 
   const byPath = useMemo(() => new Map(lib?.tracks.map((t) => [t.path, t])), [lib]);
   const crateNames = useMemo(() => Object.keys(lib?.crates ?? {}), [lib]);
-  const crateSets = useMemo(() => new Map(Object.entries(lib?.crates ?? {}).map(([n, p]) => [n, new Set(p)])), [lib]);
+  const crateSets = useMemo(() => {
+    const all = new Map(Object.entries(lib?.crates ?? {}).map(([n, p]) => [n, new Set(p)])), used = new Set([...all.values()].flatMap((s) => [...s]));
+    const songs = new Set(lib?.tracks.filter((t) => used.has(t.path)).map((t) => t.song));  // a copy in a crate counts for the song
+    return all.set(NO_CRATE, new Set(lib?.tracks.filter((t) => !songs.has(t.song)).map((t) => t.path)));
+  }, [lib]);
   const inside = useCallback((c: string, path: string) => !!crateSets.get(c)?.has(path), [crateSets]);
   const genres = useMemo(() => topGenres(lib?.tracks ?? []), [lib]);
   const texts = useMemo(() => {
@@ -129,10 +134,14 @@ export default function App() {
   const near = useMemo(() => nearMatches(filters.text, texts), [filters.text, texts]);
   const rows = useMemo(() => {
     if (!lib) return [];
+    if (belongs) {
+      const songs = (belongs.paths ?? []).map((p) => byPath.get(p)).filter((t) => !!t), found = filterTracks(songs, filters, texts, near);
+      return belongs.ranked ? found : sortTracks(found, sort, compareTo);
+    }
     const inCrate = crate === null ? null : crateSets.get(crate) ?? new Set<string>();
     const found = filterTracks(inCrate ? lib.tracks.filter((t) => inCrate.has(t.path)) : lib.tracks, filters, texts, near);
     return sortTracks(allCopies ? found : oneCopyEach(found), sort, compareTo);
-  }, [lib, crate, crateSets, filters, sort, texts, near, allCopies, compareTo]);
+  }, [lib, crate, crateSets, filters, sort, texts, near, allCopies, compareTo, belongs, byPath]);
 
   const saveAnalysis = useCallback((path: string, analysis: Analysis) => {
     setLib((l) => l && { ...l, tracks: l.tracks.map((t) => (t.path === path ? { ...t, analysis } : t)) });
@@ -275,9 +284,14 @@ export default function App() {
     ? smart.find((s) => JSON.stringify({ ...NO_FILTERS, ...s, name: 0 }) === JSON.stringify({ ...NO_FILTERS, ...filters, name: 0 }))?.name ?? null : null;
   const track = selected ? byPath.get(selected) : undefined;
   const open = useCallback((path: string) => { setSelected(path); setMarks(new Set()); setReveal((n) => n + 1); }, []);
-  const goCrate = (name: string | null) => { setView("library"); setCrate(name); setMarks(new Set()); };
+  const goCrate = (name: string | null) => { setView("library"); setCrate(name); setBelongs(null); setMarks(new Set()); };
+  const findBelongs = (name: string) => {
+    goCrate(name); setFilters(NO_FILTERS); setBelongs({ crate: name, paths: null, ranked: true });
+    const done = (paths: string[]) => setBelongs((b) => (b?.crate === name ? { ...b, paths } : b));
+    invoke<string[]>("belongs", { name }).then(done, (e) => { done([]); setLoadError(String(e)); });
+  };
   const goSong = useCallback((path: string) => {  // shows it in the list even if it was filtered out
-    setView("library"); setCrate(null); setFilters(NO_FILTERS); setMarks(new Set()); setSelected(path); setTimeout(() => setReveal((n) => n + 1));
+    setView("library"); setCrate(null); setBelongs(null); setFilters(NO_FILTERS); setMarks(new Set()); setSelected(path); setTimeout(() => setReveal((n) => n + 1));
   }, []);
   const focusSearch = () => { setView("library"); setTimeout(() => { search.current?.focus(); search.current?.select(); }); };
   const toggleCompare = (path: string) => {
@@ -395,7 +409,7 @@ export default function App() {
             if (!songs.length) return;
             if (to) addSongs(songs, to); else startSet(songs);
           }}
-          onDuplicate={duplicateSet} onCrateToSet={(name) => startSet(oneCopyEach(lib.crates[name].map((p) => byPath.get(p)).filter((t) => !!t)), name.split(" / ").slice(-1)[0])} onReload={load} />
+          onDuplicate={duplicateSet} onBelongs={findBelongs} onCrateToSet={(name) => startSet(oneCopyEach(lib.crates[name].map((p) => byPath.get(p)).filter((t) => !!t)), name.split(" / ").slice(-1)[0])} onReload={load} />
         <Divider side="left" label="Sidebar width" width={navWidth} onWidth={setNavWidth} {...NAV} />
       </>}
 
@@ -447,12 +461,16 @@ export default function App() {
           </div>
           {compareTo && <div className="comparing"><Icon name="compare" /><span>Comparing with <b>{compareTo.title}</b></span>
             <button className="link" onClick={() => setSort({ by: "mix", dir: 1 })}>Closest first</button><button className="link" onClick={() => toggleCompare(compareTo.path)}>Stop</button></div>}
+          {belongs && <div className="comparing" role="status"><Icon name="crate" /><span>{!belongs.paths ? <>Looking for songs like the ones in <b>{belongs.crate}</b>…</>
+            : belongs.paths.length ? <>These may belong in <b>{belongs.crate}</b>, likeliest first. Your crate isn’t changed.</> : <>Nothing in your library stands out as belonging in <b>{belongs.crate}</b>.</>}</span>
+            {marked.length > 0 && <button className="link" title="Then export it, and Serato gets it as a new crate" onClick={() => { startSet([...lib.crates[belongs.crate].map((p) => byPath.get(p)).filter((t) => !!t), ...marked], `${belongs.crate.split(" / ").slice(-1)[0]} plus`); setBelongs(null); setMarks(new Set()); }}>New set: the crate and these {marked.length}</button>}
+            <button className="link" onClick={() => setBelongs(null)}>Close</button></div>}
           {!!near?.size && rows.length > 0 && <div className="comparing" role="status"><Icon name="search" /><span>Nothing matches <b>{filters.text.trim()}</b> exactly. These are close.</span></div>}
           <TrackTable rows={rows} selected={selected} marks={marks} onSelect={setSelected} onMarks={setMarks} filters={filters} copies={allCopies ? null : copies}
             onAdd={() => (marked.length ? addSongs(marked) : track && addToSet(track))} onMenu={songMenu} onPlay={(t) => t.status === "ok" && player.play(t.path)}
-            compareTo={compareTo} sort={sort} onSort={setSort} columns={columns} onColumns={setColumns} height={height} onHeight={setHeight} reveal={reveal}
+            compareTo={compareTo} sort={belongs?.ranked ? null : sort} onSort={(s) => { setSort(s); setBelongs((b) => b && { ...b, ranked: false }); }} columns={columns} onColumns={setColumns} height={height} onHeight={setHeight} reveal={reveal}
             playing={player.playing ? player.path : null} inSet={inSet}
-            empty={filtered ? <><p>No songs {crate ? `in ${crate} ` : ""}match your filters.</p><button onClick={() => setFilters(NO_FILTERS)}>Clear filters</button></> : <p>{lib.tracks.length ? "This crate is empty." : "Your Serato library has no MP3 songs yet. Add some in Serato, then read the library again with ⌘R."}</p>} />
+            empty={filtered ? <><p>No songs {crate ? `in ${crate} ` : ""}match your filters.</p><button onClick={() => setFilters(NO_FILTERS)}>Clear filters</button></> : <p>{lib.tracks.length ? belongs ? "" : "This crate is empty." : "Your Serato library has no songs yet. Add some in Serato, then read the library again with ⌘R."}</p>} />
           <footer className="status">
             {marks.size > 1 ? <><b>{marks.size.toLocaleString()} selected</b><button className="link" onClick={() => addSongs(marked)}>Add to {setName}</button>
               <button className="link" onClick={() => startSet(marked)}>New set</button><button className="link" onClick={() => setMarks(new Set())}>Clear selection</button></>

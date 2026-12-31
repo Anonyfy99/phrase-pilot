@@ -31,6 +31,9 @@ def local_path(mac_path):
     return mac_path
 
 
+KINDS = (".mp3", ".m4a", ".mp4", ".aac", ".aif", ".aiff", ".wav", ".flac", ".ogg")  # cues work in MP3 only
+
+
 def load_tracks(db_path=DEFAULT_DB):
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d) / "database V2"
@@ -51,7 +54,7 @@ def load_tracks(db_path=DEFAULT_DB):
     rows = []
     for t in db.get_tracks():
         path = str(t.abspath)
-        if not path.lower().endswith(".mp3"):
+        if not path.lower().endswith(KINDS):
             continue
         bpm_s = t.get_value(F.BPM, str) if F.BPM in t.fields else None
         try:
