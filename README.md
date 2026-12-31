@@ -42,7 +42,7 @@ Phrase Pilot reads your Serato library, crates and play history, and helps with 
 
 **Planning with AI (optional).** Describe a set in words, and the AI service you connect writes a running order from songs in your library. Everything else works offline and without a key.
 
-There is a [light theme](docs/images/light.png) too.
+There is a light theme too.
 
 ## Install
 
@@ -143,14 +143,13 @@ Run the tests:
 (cd phrase-pilot-app && npm test && npm run build)
 ```
 
-Build the app and installer. The first command packs Python and `dj_app/` into one program, which the second puts inside the app.
+Build the app and installer, with Serato closed. The script packs Python and `dj_app/` into one program, puts it inside the app, and tries the result on a demo library.
 
 ```bash
-.venv/bin/pyinstaller --noconfirm backend.spec
-(cd phrase-pilot-app && npm run tauri build -- --config src-tauri/tauri.release.json)
+tools/build_release.sh
 ```
 
-The results are in `phrase-pilot-app/src-tauri/target/release/bundle/`.
+The results are in `dist/release/`.
 
 ## How it is built
 
@@ -177,7 +176,7 @@ Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](C
 
 The source code in this repository is under the [MIT License](LICENSE).
 
-The downloadable app is a different case. It also contains [mutagen](https://github.com/quodlibet/mutagen), the library that reads and writes song tags, which is under the GNU GPL, version 2 or later. The app as a whole is therefore passed on under the terms of the GNU GPL, version 3 or later. You may use, share and change it freely; if you pass on the app, or a changed build that includes mutagen, those terms apply to it. The complete source is this repository and the packages it names. [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) lists every component.
+The downloadable app is a different case. It also contains [mutagen](https://github.com/quodlibet/mutagen), the library that reads and writes song tags, which is under the GNU GPL, version 2 or later. The app as a whole is therefore passed on under the terms of the GNU GPL, version 3 or later. You may use, share and change it freely; if you pass on the app, or a changed build that includes mutagen, those terms apply to it. The complete source is this repository and the packages it names. [docs/licensing.md](docs/licensing.md) explains this further, and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) lists every component.
 
 AI services are separate products with their own terms and prices.
 

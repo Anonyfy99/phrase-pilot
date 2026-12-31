@@ -22,7 +22,7 @@ fn find_backend(app: &AppHandle) -> tauri::Result<Backend> {
     Ok(Backend { program: app.path().resource_dir()?.join("backend/phrase-pilot-backend"), script: None })
 }
 
-/// The licenses of everything inside the app, next to the app's own files.
+/// The licences of everything inside the app, next to the app's own files.
 fn licenses(app: &AppHandle) -> tauri::Result<PathBuf> {
     let folder = if cfg!(debug_assertions) { PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..") } else { app.path().resource_dir()? };
     Ok(folder.join("THIRD_PARTY_LICENSES.txt"))
@@ -214,36 +214,82 @@ fn menus(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let about = AboutMetadata { name: Some("Phrase Pilot".into()), version: Some(info.version.to_string()), ..Default::default() };
     let duplicate = MenuItem::with_id(app, "duplicate-set", "Duplicate Set", false, Some("Cmd+D"))?;
     let undo = MenuItem::with_id(app, "undo-set", "Undo Last Set Change", false, None::<&str>)?;
-    let menu = Menu::with_items(app, &[
-        &Submenu::with_items(app, "Phrase Pilot", true, &[
-            &PredefinedMenuItem::about(app, None, Some(about))?,
-            &line()?, &own("settings", "Settings…", Some("Cmd+,"))?,
-            &line()?, &PredefinedMenuItem::services(app, None)?,
-            &line()?, &PredefinedMenuItem::hide(app, None)?, &PredefinedMenuItem::hide_others(app, None)?, &PredefinedMenuItem::show_all(app, None)?,
-            &line()?, &PredefinedMenuItem::quit(app, None)?,
-        ])?,
-        &Submenu::with_items(app, "File", true, &[
-            &own("new-set", "New Set", Some("Cmd+N"))?, &duplicate, &undo,
-            &line()?, &own("reload", "Read Library Again", Some("Cmd+R"))?,
-            &line()?, &PredefinedMenuItem::close_window(app, None)?,
-        ])?,
-        &Submenu::with_items(app, "Edit", true, &[
-            &PredefinedMenuItem::undo(app, None)?, &PredefinedMenuItem::redo(app, None)?,
-            &line()?, &PredefinedMenuItem::cut(app, None)?, &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?, &PredefinedMenuItem::select_all(app, None)?,
-            &line()?, &own("find", "Search Songs", Some("Cmd+F"))?,
-        ])?,
-        &Submenu::with_items(app, "View", true, &[
-            &own("songs", "All Songs", Some("Cmd+1"))?, &own("live", "Live in Serato", Some("Cmd+2"))?,
-            &own("palette", "Go To…", Some("Cmd+K"))?,
-            &line()?, &own("sidebar", "Show or Hide Sidebar", Some("Cmd+B"))?, &own("inspector", "Show or Hide Song Panel", Some("Cmd+I"))?,
-            &line()?, &PredefinedMenuItem::fullscreen(app, None)?,
-        ])?,
-        &Submenu::with_id_and_items(app, WINDOW_SUBMENU_ID, "Window", true, &[
-            &PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?,
-        ])?,
-        &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&own("keys", "Keyboard Shortcuts", None)?, &own("licenses", "Licenses", None)?])?,
-    ])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                "Phrase Pilot",
+                true,
+                &[
+                    &PredefinedMenuItem::about(app, None, Some(about))?,
+                    &line()?,
+                    &own("settings", "Settings…", Some("Cmd+,"))?,
+                    &line()?,
+                    &PredefinedMenuItem::services(app, None)?,
+                    &line()?,
+                    &PredefinedMenuItem::hide(app, None)?,
+                    &PredefinedMenuItem::hide_others(app, None)?,
+                    &PredefinedMenuItem::show_all(app, None)?,
+                    &line()?,
+                    &PredefinedMenuItem::quit(app, None)?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "File",
+                true,
+                &[
+                    &own("new-set", "New Set", Some("Cmd+N"))?,
+                    &duplicate,
+                    &undo,
+                    &line()?,
+                    &own("reload", "Read Library Again", Some("Cmd+R"))?,
+                    &line()?,
+                    &PredefinedMenuItem::close_window(app, None)?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Edit",
+                true,
+                &[
+                    &PredefinedMenuItem::undo(app, None)?,
+                    &PredefinedMenuItem::redo(app, None)?,
+                    &line()?,
+                    &PredefinedMenuItem::cut(app, None)?,
+                    &PredefinedMenuItem::copy(app, None)?,
+                    &PredefinedMenuItem::paste(app, None)?,
+                    &PredefinedMenuItem::select_all(app, None)?,
+                    &line()?,
+                    &own("find", "Search Songs", Some("Cmd+F"))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "View",
+                true,
+                &[
+                    &own("songs", "All Songs", Some("Cmd+1"))?,
+                    &own("live", "Live in Serato", Some("Cmd+2"))?,
+                    &own("palette", "Go To…", Some("Cmd+K"))?,
+                    &line()?,
+                    &own("sidebar", "Show or Hide Sidebar", Some("Cmd+B"))?,
+                    &own("inspector", "Show or Hide Song Panel", Some("Cmd+I"))?,
+                    &line()?,
+                    &PredefinedMenuItem::fullscreen(app, None)?,
+                ],
+            )?,
+            &Submenu::with_id_and_items(
+                app,
+                WINDOW_SUBMENU_ID,
+                "Window",
+                true,
+                &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::maximize(app, None)?],
+            )?,
+            &Submenu::with_id_and_items(app, HELP_SUBMENU_ID, "Help", true, &[&own("keys", "Keyboard Shortcuts", None)?, &own("licenses", "Licences", None)?])?,
+        ],
+    )?;
     app.manage(SetItems { duplicate, undo });
     Ok(menu)
 }
@@ -268,9 +314,33 @@ pub fn run() {
             let _ = app.emit("menu", event.id().as_ref());
         })
         .invoke_handler(tauri::generate_handler![
-            library, scan, detail, media, analyze, write_cues, undo_cues, cue_state, analyze_many, write_many, undo_many, now_playing, live_matches,
-            sets, save_set, delete_set, export_set, mark, belongs,
-            draft_set, ai, check_key, save_key, remove_key, backups, tidy_backups, menu_state
+            library,
+            scan,
+            detail,
+            media,
+            analyze,
+            write_cues,
+            undo_cues,
+            cue_state,
+            analyze_many,
+            write_many,
+            undo_many,
+            now_playing,
+            live_matches,
+            sets,
+            save_set,
+            delete_set,
+            export_set,
+            mark,
+            belongs,
+            draft_set,
+            ai,
+            check_key,
+            save_key,
+            remove_key,
+            backups,
+            tidy_backups,
+            menu_state
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
