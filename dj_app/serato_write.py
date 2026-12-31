@@ -23,10 +23,10 @@ def serato_running():
 
 
 def read_cues(path):
-    """Hot cues already in the file: [{"pad", "ms", "name"}], in track order."""
+    """Hot cues already in the file: [{"pad", "ms", "name", "color"}], in track order."""
     from serato_tools.track_cues_v2 import TrackCuesV2
     cues = [e for e in TrackCuesV2(str(path)).entries or [] if isinstance(e, TrackCuesV2.CueEntry)]
-    return [{"pad": c.index + 1, "ms": c.position, "name": c.name} for c in sorted(cues, key=lambda c: c.position)]
+    return [{"pad": c.index + 1, "ms": c.position, "name": c.name, "color": "#" + c.color.hex()} for c in sorted(cues, key=lambda c: c.position)]
 
 
 def _clone(src, dst):
@@ -165,6 +165,11 @@ def write(path, cues):
 
 def can_undo(path):
     return path in _log()
+
+
+def added_pads(path):
+    """The pads Phrase Pilot filled in this song."""
+    return [c["pad"] for c in _log().get(path, {}).get("added", [])]
 
 
 def undo(path):

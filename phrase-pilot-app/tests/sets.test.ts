@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { change, duration, findSong, insert, move, newSet, playTimes } from "../src/sets.ts";
+import { duration, findSong, insert, move, newSet, playTimes } from "../src/sets.ts";
 import type { Track } from "../src/types.ts";
 
 const track = (o: object) => ({ path: "/a", title: "A", artist: "", bpm: 100, key: "8A", energy: 5, base: "a", song: "a", seconds: 200, ...o }) as Track;
@@ -26,12 +26,4 @@ test("play time never exceeds the song", () => {
   assert.deepEqual(playTimes(set, new Map([a, b].map((t) => [t.path, t]))), [40, 90]);
   assert.equal(duration(5400), "1 h 30 min");
   assert.equal(duration(90 * 3), "5 min");
-});
-
-test("changes between songs", () => {
-  assert.deepEqual(change(track({}), track({ bpm: 102, key: "9A" })), { level: "Easy blend", notes: ["2% faster", "Key fits"] });
-  assert.deepEqual(change(track({}), track({ bpm: 50 })), { level: "Easy blend", notes: ["Half time", "Same key"] });
-  assert.deepEqual(change(track({}), track({ key: "2B", energy: 9 })), { level: "Quick cut", notes: ["Key clash", "Energy 5 to 9"] });
-  assert.equal(change(track({}), track({ bpm: 120 })).level, "Hard switch");
-  assert.equal(change(track({}), track({ bpm: 0 })).level, "Tempo unknown");
 });

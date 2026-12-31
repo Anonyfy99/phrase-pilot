@@ -1,8 +1,8 @@
 """JSON bridge between the desktop app and the Python code.
 
   bridge.py library          all tracks, crates and saved cue suggestions
-  bridge.py detail PATH MODE SKIP  next-track suggestions and existing hot cues; MODE is any, hold, lift or cool,
-                             SKIP a JSON list of songs to leave out
+  bridge.py detail PATH      every song ranked as the next track, and existing hot cues
+  bridge.py media PATH       waveform, bar lines and artwork
   bridge.py sets             saved sets
   bridge.py save-set JSON    save one set
   bridge.py delete-set ID    move a set to sets/deleted
@@ -14,7 +14,7 @@
   bridge.py scan             measure energy and count cues for new or changed songs
   bridge.py analyze PATH     cue suggestions for one track (saved in results/app_cues.json)
   bridge.py now              what Serato is playing
-  bridge.py live MODE        next-track suggestions for what Serato is playing
+  bridge.py live             every song ranked for what Serato is playing
   bridge.py write PATH CUES  add cues, a JSON list of [name, ms], to the song (backed up first)
   bridge.py undo PATH        take those cues out again
   bridge.py copy PATH        write the suggested cues into a COPY in test_copies/ (never the real file)
@@ -84,15 +84,18 @@ def load_crates():
 def library():
     from dj_app import energy
     from dj_app.cues import VERSION
-    tracks, saved, level = load_tracks(), read_json(APP_CUES), energy.levels(energy.load())
+    tracks, saved, scanned = load_tracks(), read_json(APP_CUES), energy.load()
+    level = energy.levels(scanned)
     rows = []
     for t in tracks:
         cues = saved.get(t["path"])
         if cues and cues.get("v") != VERSION:  # from the old detector
             cues = None
+        # download sites write 1970 when they don't know the year
         rows.append({
             "path": t["path"], "title": t["title"], "artist": t["artist"], "genre": t["genre"], "bpm": t["bpm"],
-            "key": "%d%s" % t["camelot"] if t["camelot"] else None, "seconds": seconds(t["length"]),
+            "key": "%d%s" % t["camelot"] if t["camelot"] else None, "seconds": seconds(t["length"]) or scanned.get(t["path"], {}).get("seconds") or None,
+            "year": t["year"] if t["year"][:4].isdigit() and t["year"][:4] != "1970" else "", "album": t["album"], "added": t["added"],
             "status": t["status"], "analysis": cues, "song": t["song"], "base": t["base"], "energy": level.get(t["path"]),
             "cues": t["cues"], "file": t["name"]})
     return {"tracks": rows, "crates": load_crates()}
@@ -113,27 +116,35 @@ def scan():
     return {"read": energy.scan([t["path"] for t in load_tracks() if t["status"] == "ok"])}
 
 
-def matches(seed, tracks, mode, played=()):
+def matches(seed, tracks, played=()):
+    """Every playable song, best match first, with the crates it shares with `seed`."""
     from dj_app import energy
     from dj_app.recommend import recommend
     playable = [t for t in tracks if t["status"] != "missing"]
-    found = recommend(seed, playable, load_crates(), energy.levels(energy.load()), mode, played)
-    return [{"path": m["track"]["path"], "difficulty": m["difficulty"], "reasons": m["reasons"]} for m in found]
+    found = recommend(seed, playable, load_crates(), energy.levels(energy.load()), played=played, top=None)
+    return [{"path": m["track"]["path"], "crates": m["crates"]} for m in found]
 
 
-def detail(path, mode="any", skip="[]"):
-    from dj_app.serato_write import can_undo, read_cues
+def detail(path):
+    from dj_app.serato_write import added_pads, can_undo, read_cues
     tracks = load_tracks()
     track = pick(tracks, path)
-    skip = set(json.loads(skip))
-    skipped = {t["base"] for t in tracks if t["path"] in skip}
     existing, error = [], None
     if track["status"] == "ok":
         try:
             existing = read_cues(track["local"])
         except Exception as e:  # damaged tag: still show matches, but don't offer to write
             error = f"Couldn’t read this song’s tags: {e}"
-    return {"matches": matches(track, tracks, mode, skipped), "existing": existing, "tag_error": error, "can_undo": can_undo(path)}
+    return {"matches": matches(track, tracks), "existing": existing, "tag_error": error, "can_undo": can_undo(path),
+            "added": added_pads(path)}
+
+
+def media(path):
+    """Waveform, bar lines and artwork."""
+    if status(path) != "ok":
+        raise ValueError("The song isn’t on this Mac.")
+    from dj_app.wave import media as read
+    return read(pick(load_tracks(), path)["local"])
 
 
 def analyze_track(path):
@@ -171,8 +182,8 @@ def now():
     return now_playing()
 
 
-def live(mode="any"):
-    """Suggestions for the track started last, leaving out every version of what was played or is on a deck."""
+def live():
+    """The library ranked for the track started last, leaving out every version of what was played or is on a deck."""
     from dj_app.songs import song_id
     from dj_app.camelot import parse_key
     state = now()
@@ -185,7 +196,7 @@ def live(mode="any"):
         "path": current["path"], "bpm": current["bpm"], "camelot": parse_key(current["key"]),
         "base": song_id(current["title"], current["artist"])[0]}
     played = {by_path[p]["base"] for p in (*state["played"], *(d["path"] for d in state["decks"])) if p in by_path}
-    return {"id": current["id"], "matches": matches(seed, tracks, mode, played)}
+    return {"id": current["id"], "matches": matches(seed, tracks, played)}
 
 
 def sets():
@@ -250,7 +261,7 @@ def copy_cues(path):
 def main():
     cmd, args = sys.argv[1], sys.argv[2:]
     try:
-        out = {"library": library, "scan": scan, "detail": detail, "analyze": analyze_track, "now": now, "live": live,
+        out = {"library": library, "scan": scan, "detail": detail, "media": media, "analyze": analyze_track, "now": now, "live": live,
                "write": write_cues, "undo": undo_cues, "sets": sets,
                "save-set": save_set, "delete-set": delete_set, "export-set": export_set,
                "draft-set": draft_set, "has-key": has_key, "save-key": save_key, "remove-key": remove_key, "copy": copy_cues}[cmd](*args)

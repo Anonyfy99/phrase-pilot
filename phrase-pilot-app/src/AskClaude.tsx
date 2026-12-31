@@ -22,23 +22,23 @@ export default function AskClaude({ draft, onAsk, hasKey, onKey, empty }: {
   return (
     <div className="ask">
       <form onSubmit={(e) => { e.preventDefault(); ask(); }}>
-        <textarea rows={2} aria-label="What to ask Claude" value={text} maxLength={4000} disabled={since !== null}
+        <textarea rows={1} aria-label="What to ask Claude" value={text} maxLength={4000} disabled={since !== null}
           placeholder={empty ? "Describe the set: 2 hours, afrobeats into amapiano, start slow, peak at midnight"
             : "What should change? For example: calmer ending, more dancehall in the middle"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(); } }} />
-        <button className="action" disabled={!text.trim() || since !== null}>
+        <button disabled={!text.trim() || since !== null}>
           {empty ? "Plan with Claude" : "Change with Claude"}</button>
       </form>
       {since !== null && <Waiting since={since} />}
-      {draft?.message && <p className="hint">{draft.message}</p>}
+      {draft?.message && <p className="quiet">{draft.message}</p>}
       {draft?.error && <p className="error">{draft.error}</p>}
       {connecting || !hasKey
         ? connecting
           ? <Connect hasKey={hasKey} onDone={(has) => { setConnecting(false); onKey(has); }} />
-          : <p className="hint">Uses your own Claude API key. <button className="link" onClick={() => setConnecting(true)}>Connect it</button></p>
+          : <p className="quiet">Uses your own Claude API key. <button className="link" onClick={() => setConnecting(true)}>Connect it</button></p>
         : since === null && (
-          <p className="hint">{!draft?.message && !draft?.error && "Sends your song and crate names to Claude, never the music. Roughly 20 to 50 cents each time. "}
+          <p className="quiet">{!draft?.message && !draft?.error && "Sends your song and crate names to Claude, never the music. Roughly 20 to 50 cents each time. "}
             <button className="link" onClick={() => setConnecting(true)}>Change key</button></p>
         )}
     </div>
@@ -48,7 +48,7 @@ export default function AskClaude({ draft, onAsk, hasKey, onKey, empty }: {
 function Waiting({ since }: { since: number }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  return <p className="hint" role="status">Claude is going through your library, {Math.max(0, Math.round((now - since) / 1000))} s. You can keep using the app.</p>;
+  return <p className="quiet" role="status">Claude is going through your library, {Math.max(0, Math.round((now - since) / 1000))} s. You can keep using the app.</p>;
 }
 
 function Connect({ hasKey, onDone }: { hasKey: boolean; onDone: (hasKey: boolean) => void }) {

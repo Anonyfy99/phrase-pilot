@@ -1,9 +1,14 @@
-export type Filters = { text: string; min: string; max: string; key: string };
+export type Filters = {
+  text: string; min: string; max: string; key: string;
+  /** Lowest and highest energy, 1 to 10; 0 means no limit. */
+  energy: [number, number]; cues: "" | "yes" | "no";
+};
 export type Searchable = {
   path: string; title: string; artist: string; genre: string; file: string; bpm: number; key: string | null; song: string;
+  energy: number | null; cues: number;
 };
 
-export const NO_FILTERS: Filters = { text: "", min: "", max: "", key: "" };
+export const NO_FILTERS: Filters = { text: "", min: "", max: "", key: "", energy: [0, 0], cues: "" };
 
 /** Lower case, without accents, so "beyonce" finds "Beyoncé". */
 export const fold = (s: string) => s.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
@@ -36,11 +41,33 @@ export function filterTracks<T extends Searchable>(tracks: T[], f: Filters, text
   return tracks.filter((t) =>
     words.every((w) => text.get(t.path)?.includes(w)) &&
     tempoFit(t.bpm, f.min, f.max) > 0 &&
-    (!f.key || keysMatch(f.key, t.key)));
+    (!f.key || keysMatch(f.key, t.key)) &&
+    (!f.energy[0] || (t.energy !== null && t.energy >= f.energy[0] && t.energy <= f.energy[1])) &&
+    (!f.cues || (f.cues === "yes") === t.cues > 0));
 }
 
 /** Keeps the first copy of each song. Tracks arrive with the best copy first. */
 export function oneCopyEach<T extends Searchable>(tracks: T[]): T[] {
   const seen = new Set<string>();
   return tracks.filter((t) => !seen.has(t.song) && seen.add(t.song));
+}
+
+export const anyFilter = (f: Filters) => !!(f.text || f.min || f.max || f.key || f.energy[0] || f.cues);
+
+export type Crate = { label: string; name: string; real: boolean; children: Crate[] };
+
+/** Turns "Parties / Starters" into nested crates. A parent that isn't a crate itself is only a folder. */
+export function crateTree(names: string[]): Crate[] {
+  const top: Crate[] = [];
+  for (const name of names) {
+    let level = top, path = "";
+    for (const label of name.split(" / ")) {
+      path = path ? `${path} / ${label}` : label;
+      let node = level.find((c) => c.name === path);
+      if (!node) { node = { label, name: path, real: false, children: [] }; level.push(node); }
+      node.real ||= path === name;
+      level = node.children;
+    }
+  }
+  return top;
 }

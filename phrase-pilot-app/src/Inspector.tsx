@@ -1,0 +1,199 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import Transitions, { type Desk } from "./Transitions";
+import Waveform, { loadMedia, type Mark, type Media } from "./Waveform";
+import { bpmText, clock, genreOf } from "./mix";
+import { Energy, freeKey, Icon, Section } from "./ui";
+import type { Analysis, Info, Track } from "./types";
+
+/** The colors Serato shows these cues in once they are added. */
+export const CUE_COLORS: Record<string, string> = { INTRO: "#3ea65b", START: "#58a6e8", DROP: "#e5534b", BREAKDOWN: "#e39a35", "MIX OUT": "#b07be0" };
+/** Only the biggest rise and fall in loudness, so these start unticked. */
+const GUESSES = ["DROP", "BREAKDOWN"];
+const PADS = [1, 2, 3, 4, 5, 6, 7, 8];
+
+export default function Inspector({ track, desk, copies, hideSet, comparing, theme, onCompare, onMenu, onSelect, onAnalysis }: {
+  track: Track; desk: Desk; copies: Track[]; hideSet: boolean; comparing: boolean; theme: string; onCompare: () => void;
+  onMenu: (e: MouseEvent, t: Track) => void; onSelect: (path: string) => void; onAnalysis: (path: string, a: Analysis) => void;
+}) {
+  const { player, setName, inSet } = desk;
+  const [info, setInfo] = useState<Info | null>(null);
+  const [infoError, setInfoError] = useState("");
+  const [media, setMedia] = useState<Media | null>(null);
+  const [mediaError, setMediaError] = useState("");
+  const [edits, setEdits] = useState<Record<string, { ms?: number; on?: boolean }>>({});
+  const [busy, setBusy] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [slow, setSlow] = useState(false);
+  const ok = track.status === "ok";
+
+  const asked = useRef(0);
+  const refresh = useCallback(() => {
+    const id = ++asked.current;  // only the newest answer counts
+    return invoke<Info>("detail", { path: track.path }).then(
+      (r) => { if (id === asked.current) { setInfo(r); setInfoError(""); } },
+      (e) => { if (id === asked.current) setInfoError(String(e)); });
+  }, [track.path]);
+  useEffect(() => {
+    let here = true;
+    const timer = window.setTimeout(() => {  // so holding an arrow key doesn't look up every song passed
+      refresh();
+      if (ok) loadMedia(track.path).then((m) => here && setMedia(m), (e) => here && setMediaError(String(e)));
+    }, 150);
+    return () => { here = false; asked.current++; clearTimeout(timer); };
+  }, [refresh, ok, track.path]);
+
+  const waiting = (ok && !media && !mediaError) || (!info && !infoError) || busy === "analyze";
+  useEffect(() => {  // macOS holds the file until its permission question is answered
+    setSlow(false);
+    if (!waiting) return;
+    const timer = window.setTimeout(() => setSlow(true), 6000);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+
+  const run = (label: string, job: () => Promise<unknown>) => {
+    setBusy(label); setError(""); setMessage(""); setConfirming(false);
+    job().catch((e) => setError(String(e))).finally(() => setBusy(""));
+  };
+  const a = track.analysis, existing = info?.existing ?? [];
+  const end = media?.seconds ?? track.seconds ?? Infinity;
+  const cues = (a?.cues ?? []).map(([name, suggested]) => {
+    const ms = edits[name]?.ms ?? suggested;
+    const taken = existing.some((c) => Math.abs(c.ms - ms) <= 100);
+    return { name, ms, taken, on: !taken && (edits[name]?.on ?? !GUESSES.includes(name)) };
+  });
+  const canPlan = !!info && !info.can_undo && !info.tag_error;
+  const free = PADS.filter((p) => !existing.some((c) => c.pad === p));
+  const chosen = canPlan ? cues.filter((c) => c.on) : [];
+  // the same order the song file gets them in
+  const planned = new Map(chosen.slice(0, free.length).map((c, i) => [free[i], c]));
+  const padOf = (name: string) => [...planned].find(([, c]) => c.name === name)?.[0];
+  const tooMany = chosen.length - free.length;
+
+  const play = (ms: number) => player.play(track.path, ms / 1000);
+  const edit = (name: string, patch: { ms?: number; on?: boolean }) => {
+    setConfirming(false);
+    setEdits((e) => ({ ...e, [name]: { ...e[name], ...patch } }));
+  };
+  const nudge = (name: string, ms: number, bars: number) => {
+    const moved = Math.round(ms + bars * a!.bar_ms);
+    if (moved < 0 || moved / 1000 >= end) return;
+    edit(name, { ms: moved });
+    play(moved);
+  };
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      if (!freeKey(e)) return;
+      if (e.key === " " && !e.repeat) {
+        e.preventDefault();
+        if (player.playing) player.pause(); else if (ok) player.play(track.path);
+      }
+      const cue = ok && existing.find((c) => String(c.pad) === e.key);
+      if (cue) play(cue.ms);
+    };
+    window.addEventListener("keydown", press);
+    return () => window.removeEventListener("keydown", press);
+  });
+
+  const plan = JSON.stringify([existing, cues.filter((c) => !c.taken), [...planned].map(([p, c]) => [p, c.name])]);
+  const marks = useMemo<Mark[]>(() => [
+    ...existing.map((c) => ({ ms: c.ms, label: `${c.pad}`, color: c.color, planned: false })),
+    ...cues.filter((c) => !c.taken).map((c) => ({ ms: c.ms, label: c.name, color: CUE_COLORS[c.name] ?? "#999", planned: true })),
+  ], [plan]);
+  const out = cues.find((c) => c.name === "MIX OUT")?.ms;
+  const bar = a?.bar_ms;
+  const zone = useMemo<[number, number] | null>(() => (out === undefined || !bar ? null : [out / 1000, (out + 8 * bar) / 1000]), [out, bar]);
+  const facts = [track.album === track.title ? "" : track.album, track.year.slice(0, 4), genreOf(track)].filter(Boolean).join(" · ");
+  const already = inSet(track);
+
+  return (
+    <>
+      <div className="overview" onContextMenu={(e) => onMenu(e, track)}>
+        <div className="art">{media?.art ? <img src={media.art} alt="" /> : <Icon name="library" />}</div>
+        <div className="names"><h1 title={track.title}>{track.title}</h1><p>{track.artist || "Unknown artist"}</p>{facts && <small title={facts}>{facts}</small>}</div>
+        <button className="icon-button" aria-label="Song actions" onClick={(e) => onMenu(e, track)}><Icon name="more" /></button>
+      </div>
+      <dl className="vitals">
+        <div><dt>BPM</dt><dd>{bpmText(track.bpm)}</dd></div>
+        <div><dt>Key</dt><dd>{track.key ?? "–"}</dd></div>
+        <div><dt>Energy</dt><dd><Energy value={track.energy} /></dd></div>
+        <div><dt>Time</dt><dd>{media ? clock(media.seconds) : track.seconds ? clock(track.seconds) : "–"}</dd></div>
+      </dl>
+      <div className="primary">
+        <button className="action" disabled={already} title="Enter" onClick={() => desk.onAdd(track)}>{already ? `In ${setName}` : `Add to ${setName}`}</button>
+        <button aria-pressed={comparing} title="Show tempo and key against this song in the list (C)" onClick={onCompare}><Icon name="compare" />{comparing ? "Comparing" : "Compare"}</button>
+      </div>
+
+      {track.status === "cloud" && <p className="note">This file is only in iCloud. Download it in Finder, then read the library again to play or analyze it.</p>}
+      {track.status === "missing" && <p className="note">The file isn’t where Serato expects it.</p>}
+      {ok && (media ? <Waveform path={track.path} media={media} marks={marks} window={zone} player={player} onTheme={theme} />
+        : mediaError ? <p className="error">Couldn’t read the audio: {mediaError}</p> : <div className="wave loading" aria-label="Reading the audio" />)}
+      {slow && <p className="note" role="status">Still waiting for this file. If macOS is asking whether Phrase Pilot may open the folder it’s in, choose Allow.</p>}
+      {player.error && player.path === track.path && <p className="error">{player.error}</p>}
+
+      <Section id="cues" title="Hot cues" aside={info && <span>{existing.length} saved{planned.size > 0 && `, ${planned.size} planned`}</span>}>
+        {info && <div className="pads" aria-label="The eight hot cue pads">
+          {PADS.map((n) => {
+            const saved = existing.find((c) => c.pad === n), next = planned.get(n);
+            const ours = info.added.includes(n);
+            if (!saved && !next) return <div key={n} className="pad"><i>{n}</i></div>;
+            const ms = (saved ?? next)!.ms, color = saved ? saved.color : CUE_COLORS[next!.name];
+            return (
+              <button key={n} className={`pad ${saved ? "saved" : "planned"}`} style={{ ["--c" as string]: color }} disabled={!ok} onClick={() => play(ms)}
+                title={saved ? `${ours ? "Added by Phrase Pilot" : "Saved in the song"}. Press ${n} to play.` : "Planned. Not in the song yet."}>
+                <i>{n}</i><span>{(saved ?? next)!.name || (saved ? "Cue" : "")}</span><time>{clock(ms / 1000)}</time>
+              </button>
+            );
+          })}
+        </div>}
+        {cues.length > 0 && <div className="suggested">
+          {cues.map((c) => (
+            <div className="cue" key={c.name}>
+              <input type="checkbox" aria-label={`Plan ${c.name}`} checked={c.on} disabled={c.taken || !canPlan} onChange={(e) => edit(c.name, { on: e.target.checked })} />
+              <button className="name" disabled={!ok} onClick={() => play(c.ms)}><i style={{ background: CUE_COLORS[c.name] }} />{c.name}
+                <small>{c.taken ? "saved" : padOf(c.name) ? `pad ${padOf(c.name)}` : GUESSES.includes(c.name) ? "loudness guess" : "suggested"}</small></button>
+              <button className="nudge" disabled={c.taken} aria-label={`Move ${c.name} back one bar`} title="Back one bar" onClick={() => nudge(c.name, c.ms, -1)}>−</button>
+              <time>{clock(c.ms / 1000)}</time>
+              <button className="nudge" disabled={c.taken} aria-label={`Move ${c.name} forward one bar`} title="Forward one bar" onClick={() => nudge(c.name, c.ms, 1)}>+</button>
+            </div>
+          ))}
+        </div>}
+        {ok && !confirming && <div className="actions">
+          {!a && <button disabled={!!busy} onClick={() => run("analyze", () => invoke<Analysis>("analyze", { path: track.path }).then((r) => onAnalysis(track.path, r)))}>
+            {busy === "analyze" ? "Listening to the song…" : "Suggest cue points"}</button>}
+          {chosen.length > 0 && <button disabled={!!busy || tooMany > 0} onClick={() => setConfirming(true)}>
+            {busy === "write" ? "Adding…" : `Add ${chosen.length} cue${chosen.length > 1 ? "s" : ""} to song…`}</button>}
+          {info?.can_undo && <button disabled={!!busy} onClick={() => run("undo", () => invoke("undo_cues", { path: track.path }).then(() => { setMessage("Cues taken out again."); return refresh(); }))}>
+            {busy === "undo" ? "Undoing…" : "Undo added cues"}</button>}
+        </div>}
+        {tooMany > 0 && <p className="quiet">{free.length ? `Only ${free.length} pad${free.length > 1 ? "s are" : " is"} free. Untick ${tooMany}.` : "All eight pads are in use."}</p>}
+        {confirming && <div className="note">
+          This changes the song file so Serato can see the cues. A backup is kept, and existing cues stay as they are. Serato has to be closed.
+          <div className="actions">
+            <button className="action" onClick={() => run("write", () => invoke("write_cues", { path: track.path, cues: chosen.map((c) => [c.name, c.ms]) })
+              .then(() => { setMessage("Added. The cues will be on the pads next time you load this song in Serato."); return refresh(); }))}>Add to song</button>
+            <button onClick={() => setConfirming(false)}>Cancel</button>
+          </div>
+        </div>}
+        {message && <p className="quiet" role="status">{message}</p>}
+        {info?.tag_error && <p className="error">{info.tag_error}</p>}
+        {error && <p className="error">{error}</p>}
+      </Section>
+
+      <Section id="next" title="Next song">
+        {infoError ? <p className="error">{infoError}</p> : !info ? <p className="quiet">Ranking your library…</p>
+          : <Transitions seed={track} matches={info.matches} desk={desk} hideSet={hideSet} />}
+      </Section>
+
+      {copies.length > 1 && <Section id="copies" title="Copies" aside={<span>{copies.length}</span>}>
+        {copies.map((c) => (
+          <button className="copy" key={c.path} title={c.path} disabled={c.path === track.path} onClick={() => onSelect(c.path)}>
+            <span>{c.path.split("/").slice(-2).join("/")}</span>
+            <small>{c.path === track.path ? "This one" : c.status === "cloud" ? "iCloud" : c.status === "missing" ? "Missing" : c.cues ? `${c.cues} cues` : "No cues"}</small></button>
+        ))}
+      </Section>}
+    </>
+  );
+}

@@ -13,10 +13,18 @@
     "windows": [
       {
         "title": "Phrase Pilot",
-        "width": 1240,
-        "height": 800,
-        "minWidth": 940,
-        "minHeight": 560
+        "width": 1360,
+        "height": 860,
+        "minWidth": 1000,
+        "minHeight": 600,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "backgroundColor": "#111316",
+        "dragDropEnabled": false,
+        "trafficLightPosition": {
+          "x": 14,
+          "y": 19
+        }
       }
     ],
     "security": {
