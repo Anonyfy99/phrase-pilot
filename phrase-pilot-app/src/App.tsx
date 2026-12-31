@@ -3,7 +3,7 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { filterTracks, NO_FILTERS, oneCopyEach, searchText, tempoFit, type Filters } from "./filter";
 import SetView from "./SetView";
 import { findSong, insert, newSet } from "./sets";
-import type { Analysis, DjSet, Track } from "./types";
+import type { Analysis, DjSet, Draft, SetItem, Track } from "./types";
 import "./App.css";
 
 type Library = { tracks: Track[]; crates: Record<string, string[]> };
@@ -60,6 +60,8 @@ export default function App() {
   const [setId, setSetId] = useState<string | null>(() => localStorage.getItem("activeSet"));
   const [setsError, setSetsError] = useState("");
   const [past, setPast] = useState<Record<string, DjSet[]>>({});
+  const [hasKey, setHasKey] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const saving = useRef<Promise<void>>(Promise.resolve());
   const [live, setLive] = useState<LiveState | null>(null);
   const [liveError, setLiveError] = useState("");
@@ -127,6 +129,9 @@ export default function App() {
   const active = sets.find((s) => s.id === setId);
   const latest = useRef<DjSet | undefined>(undefined);  // up to date even before the next redraw
   latest.current = active;
+  const allSets = useRef(sets);  // the same, for every set
+  allSets.current = sets;
+  useEffect(() => { invoke<boolean>("has_key").then(setHasKey, () => {}); }, []);
   useEffect(() => {
     invoke<{ sets: DjSet[]; unreadable: string[] }>("sets").then((r) => {
       setSets(r.sets);
@@ -138,6 +143,7 @@ export default function App() {
   /** Shows the new version at once and saves it. Saves run one after another so an older one can't win. */
   const store = (next: DjSet) => {
     if (!latest.current || latest.current.id === next.id) latest.current = next;
+    allSets.current = allSets.current.map((s) => (s.id === next.id ? next : s));
     setSets((l) => (l.some((s) => s.id === next.id) ? l.map((s) => (s.id === next.id ? next : s)) : [...l, next]));
     saving.current = saving.current.catch(() => {}).then(() => invoke<void>("save_set", { set: next }))
       .then(() => setSetsError(""));
@@ -151,6 +157,7 @@ export default function App() {
     const before = past[id]?.slice(-1)[0];
     if (!before) return;
     setPast((p) => ({ ...p, [id]: p[id].slice(0, -1) }));
+    setDrafts((d) => (d[id]?.since == null ? { ...d, [id]: { since: null, message: "", error: "" } } : d));
     store(before);
   };
   const createSet = () => {
@@ -159,6 +166,22 @@ export default function App() {
     const made = newSet(name);
     setSetId(made.id);
     return made;
+  };
+  /** Asks Claude to plan or change a set. It carries on if you look at something else meanwhile; Undo takes it back. */
+  const askClaude = async (from: DjSet, prompt: string) => {
+    const report = (d: Partial<Draft>) => setDrafts((all) => ({ ...all, [from.id]: { since: null, message: "", error: "", ...d } }));
+    report({ since: Date.now() });
+    try {
+      const r = await invoke<{ name: string; items: SetItem[]; summary: string; cost: number; dropped: number }>(
+        "draft_set", { ask: { prompt, seconds: from.seconds, items: from.items } });
+      const now = allSets.current.find((s) => s.id === from.id);
+      if (!now) return;  // deleted meanwhile
+      const unnamed = /^New set( \d+)?$/.test(now.name) && r.name;
+      changeSet(now, { items: r.items, ...(unnamed ? { name: r.name } : {}) });
+      const cost = r.cost < 0.01 ? "under 1 cent" : `about $${r.cost.toFixed(2)}`;
+      report({ message: `${r.summary} (Cost ${cost}.${now.items !== from.items ? " You changed the set while Claude was working: Undo brings your version back." : ""})` });
+      return true;
+    } catch (e) { report({ error: String(e) }); }
   };
   const deleteSet = (id: string) => {
     saving.current = saving.current.catch(() => {}).then(() => invoke<void>("delete_set", { id }));
@@ -259,7 +282,8 @@ export default function App() {
         <main>
           <SetView key={active.id} set={active} byPath={byPath} selected={selected} onSelect={setSelected}
             onChange={(patch) => changeSet(active, patch)} onDelete={() => deleteSet(active.id)}
-            onUndo={past[active.id]?.length ? () => undoSet(active.id) : null} flush={() => saving.current} />
+            onUndo={past[active.id]?.length ? () => undoSet(active.id) : null} flush={() => saving.current}
+            draft={drafts[active.id]} onAsk={(prompt) => askClaude(active, prompt)} hasKey={hasKey} onKey={setHasKey} />
         </main>
       ) : <main>
         <div className="filters">

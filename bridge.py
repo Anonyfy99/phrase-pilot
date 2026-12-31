@@ -7,6 +7,10 @@
   bridge.py save-set JSON    save one set
   bridge.py delete-set ID    move a set to sets/deleted
   bridge.py export-set ID    add a set to Serato as a new crate
+  bridge.py draft-set        ask Claude for a set; reads {"prompt", "seconds", "items"} from stdin
+  bridge.py has-key          whether a Claude API key is saved
+  bridge.py save-key         check and save the Claude API key read from stdin
+  bridge.py remove-key       forget the key
   bridge.py scan             measure energy and count cues for new or changed songs
   bridge.py analyze PATH     cue suggestions for one track (saved in results/app_cues.json)
   bridge.py now              what Serato is playing
@@ -212,6 +216,27 @@ def export_set(set_id):
     return {"name": name, "count": len(paths), "skipped": skipped}
 
 
+def draft_set():
+    from dj_app import claude_key, claude_set
+    ask, lib = json.load(sys.stdin), library()
+    return claude_set.draft(ask["prompt"], int(ask["seconds"]), ask["items"], lib["tracks"], lib["crates"], claude_key.load())
+
+
+def has_key():
+    from dj_app import claude_key
+    return bool(claude_key.load())
+
+
+def save_key():
+    from dj_app import claude_key
+    claude_key.save(sys.stdin.read())
+
+
+def remove_key():
+    from dj_app import claude_key
+    claude_key.remove()
+
+
 def copy_cues(path):
     from dj_app.cues import write_cues_to_copy
     track = pick(load_tracks(), path)
@@ -227,7 +252,8 @@ def main():
     try:
         out = {"library": library, "scan": scan, "detail": detail, "analyze": analyze_track, "now": now, "live": live,
                "write": write_cues, "undo": undo_cues, "sets": sets,
-               "save-set": save_set, "delete-set": delete_set, "export-set": export_set, "copy": copy_cues}[cmd](*args)
+               "save-set": save_set, "delete-set": delete_set, "export-set": export_set,
+               "draft-set": draft_set, "has-key": has_key, "save-key": save_key, "remove-key": remove_key, "copy": copy_cues}[cmd](*args)
     except Exception as e:
         sys.exit(str(e) or type(e).__name__)
     json.dump(out, sys.stdout)
