@@ -7,3 +7,5 @@ test_copies/
 .venv/
 __pycache__/
 .DS_Store
+# your saved sets
+sets/

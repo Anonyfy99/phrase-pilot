@@ -36,8 +36,9 @@ async fn scan() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn detail(path: String, mode: String) -> Result<serde_json::Value, String> {
-    bridge(vec!["detail".into(), path, mode]).await
+async fn detail(path: String, mode: String, skip: Vec<String>) -> Result<serde_json::Value, String> {
+    let skip = serde_json::to_string(&skip).map_err(|e| e.to_string())?;
+    bridge(vec!["detail".into(), path, mode, skip]).await
 }
 
 #[tauri::command]
@@ -62,6 +63,26 @@ async fn live_matches(mode: String) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
+async fn sets() -> Result<serde_json::Value, String> {
+    bridge(vec!["sets".into()]).await
+}
+
+#[tauri::command]
+async fn save_set(set: serde_json::Value) -> Result<serde_json::Value, String> {
+    bridge(vec!["save-set".into(), set.to_string()]).await
+}
+
+#[tauri::command]
+async fn delete_set(id: String) -> Result<serde_json::Value, String> {
+    bridge(vec!["delete-set".into(), id]).await
+}
+
+#[tauri::command]
+async fn export_set(id: String) -> Result<serde_json::Value, String> {
+    bridge(vec!["export-set".into(), id]).await
+}
+
+#[tauri::command]
 async fn analyze(path: String) -> Result<serde_json::Value, String> {
     bridge(vec!["analyze".into(), path]).await
 }
@@ -71,7 +92,8 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            library, scan, detail, analyze, write_cues, undo_cues, now_playing, live_matches
+            library, scan, detail, analyze, write_cues, undo_cues, now_playing, live_matches,
+            sets, save_set, delete_set, export_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
