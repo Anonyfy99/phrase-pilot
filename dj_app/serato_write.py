@@ -10,6 +10,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from .lock import locked
+
 BACKUPS = Path(__file__).resolve().parent.parent / "backups"
 LOG = BACKUPS / "log.json"  # song path -> its latest write
 PADS = 8
@@ -141,9 +143,14 @@ def _check_closed():
         raise ValueError("Quit Serato first. It can overwrite cues that are changed while it’s open.")
 
 
-def write(path, cues):
-    """Back up a library song, then add the cues to it."""
+def write(path, cues, batch=None):
+    """Back up a library song, then add the cues to it. `batch` marks songs that were done together."""
     _check_closed()
+    with locked(BACKUPS):
+        return _write(path, cues, batch)
+
+
+def _write(path, cues, batch):
     log = _log()
     if path in log:
         raise ValueError("Phrase Pilot already added cues to this song. Undo those first.")
@@ -158,9 +165,14 @@ def write(path, cues):
     except Exception:
         backup.unlink()
         raise
-    log[path] = {"backup": str(backup), "sha": digest, "added": added, "time": time.strftime("%Y-%m-%d %H:%M:%S")}
+    log[path] = {"backup": str(backup), "sha": digest, "added": added, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "batch": batch}
     _save_log(log)
     return added
+
+
+def written():
+    """{song path: its latest write} for every song with cues from Phrase Pilot."""
+    return _log()
 
 
 def can_undo(path):
@@ -175,6 +187,11 @@ def added_pads(path):
 def undo(path):
     """Put the original back; if the song has changed since, only take out the cues that were added."""
     _check_closed()
+    with locked(BACKUPS):
+        _undo(path)
+
+
+def _undo(path):
     log = _log()
     if path not in log:
         raise ValueError("There is nothing to undo for this song.")

@@ -69,6 +69,26 @@ async fn undo_cues(path: String) -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
+async fn cue_state(ask: serde_json::Value) -> Result<serde_json::Value, String> {
+    bridge_with(vec!["cue-state".into()], ask.to_string()).await
+}
+
+#[tauri::command]
+async fn analyze_many(ask: serde_json::Value) -> Result<serde_json::Value, String> {
+    bridge_with(vec!["analyze-many".into()], ask.to_string()).await
+}
+
+#[tauri::command]
+async fn write_many(ask: serde_json::Value) -> Result<serde_json::Value, String> {
+    bridge_with(vec!["write-many".into()], ask.to_string()).await
+}
+
+#[tauri::command]
+async fn undo_many(ask: serde_json::Value) -> Result<serde_json::Value, String> {
+    bridge_with(vec!["undo-many".into()], ask.to_string()).await
+}
+
+#[tauri::command]
 async fn now_playing() -> Result<serde_json::Value, String> {
     bridge(vec!["now".into()]).await
 }
@@ -134,7 +154,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_window_state::Builder::default().build()) // reopens where it was left
         .invoke_handler(tauri::generate_handler![
-            library, scan, detail, media, analyze, write_cues, undo_cues, now_playing, live_matches,
+            library, scan, detail, media, analyze, write_cues, undo_cues, cue_state, analyze_many, write_many, undo_many, now_playing, live_matches,
             sets, save_set, delete_set, export_set,
             draft_set, ai, check_key, save_key, remove_key
         ])
