@@ -1,5 +1,5 @@
 import { useMemo, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
-import { crateTree, fold, type Crate, type Filters } from "./filter";
+import { crateTree, fold, NO_CRATE, type Crate, type Filters } from "./filter";
 import { dragged, Icon, openMenu, usePersist, type MenuItem } from "./ui";
 import type { DjSet, LiveState } from "./types";
 
@@ -8,12 +8,12 @@ export type Place = { view: "library" | "live" | "set"; crate: string | null };
 
 /** Everything you can open: the library, live view, sets, saved filters and Serato's crates. */
 export default function Sidebar({ place, crates, counts, total, sets, setId, smart, smartOn, live, readAt, reading, problem,
-  onAll, onLive, onCrate, onSet, onNewSet, onSmart, onSmartRemove, onDropSet, onDuplicate, onCrateToSet, onReload }: {
+  onAll, onLive, onCrate, onSet, onNewSet, onSmart, onSmartRemove, onDropSet, onDuplicate, onCrateToSet, onBelongs, onReload }: {
   place: Place; crates: string[]; counts: Map<string, number>; total: number; sets: DjSet[]; setId: string | null;
   smart: SmartCrate[]; smartOn: string | null; live: LiveState | null; readAt: number; reading: string; problem: string;
   onAll: () => void; onLive: () => void; onCrate: (name: string) => void; onSet: (id: string) => void; onNewSet: () => void;
   onSmart: (s: SmartCrate) => void; onSmartRemove: (name: string) => void; onDropSet: (id: string | null, paths: string[]) => void;
-  onDuplicate: (s: DjSet) => void; onCrateToSet: (name: string) => void; onReload: () => void;
+  onDuplicate: (s: DjSet) => void; onCrateToSet: (name: string) => void; onBelongs: (name: string) => void; onReload: () => void;
 }) {
   const [find, setFind] = useState("");
   const [closed, setClosed] = usePersist<string[]>("closedCrates", []);
@@ -32,6 +32,7 @@ export default function Sidebar({ place, crates, counts, total, sets, setId, sma
     { label: "Open", run: () => onCrate(name), disabled: !real },
     { label: pins.includes(name) ? "Unpin" : "Pin to top", run: () => setPins(flip(pins, name)), disabled: !real },
     { label: "Make a set from this crate", run: () => onCrateToSet(name), disabled: !real || !counts.get(name) },
+    { label: "Find songs that belong here", run: () => onBelongs(name), disabled: !real || (counts.get(name) ?? 0) < 5 },
     "-",
     { label: "Expand all crates", run: () => setClosed([]) },
     { label: "Collapse all crates", run: () => setClosed(folders) },
@@ -103,6 +104,8 @@ export default function Sidebar({ place, crates, counts, total, sets, setId, sma
             if (e.key === "Enter" && found?.[0]) onCrate(found[0]);
           }} /></label>
         {found ? found.map((name) => row({ label: name, name, real: true }, 0)) : branch(tree, 0)}
+        {!found && !!counts.get(NO_CRATE) && <div className={`nav-row ${place.view === "library" && place.crate === NO_CRATE ? "on" : ""}`} style={{ paddingLeft: 8 }}><span className="twist" />
+          <button title="Songs that aren’t in any crate" onClick={() => onCrate(NO_CRATE)}><Icon name="library" /><span>{NO_CRATE}</span><em>{counts.get(NO_CRATE)}</em></button></div>}
         {found?.length === 0 && <p className="quiet">No crate has that name.</p>}
       </div>
       <footer>

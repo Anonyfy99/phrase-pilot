@@ -33,9 +33,9 @@ def _measure(path):
 
 def length(path):
     """Seconds, for songs Serato has no length for; 0 if unreadable."""
-    from mutagen.mp3 import MP3
+    from mutagen import File
     try:
-        return round(MP3(path).info.length, 1)
+        return round(File(path).info.length, 1)
     except Exception:
         return 0
 

@@ -42,6 +42,12 @@ APP_CUES = HERE / "results/app_cues.json"       # keyed by full path
 SF_DATALESS = 0x40000000  # macOS flag: contents are in iCloud, not on this disk
 
 
+def no_cues(track):
+    """Why cues can't be read or added, or None."""
+    kind = Path(track["path"]).suffix[1:].upper()
+    return None if kind == "MP3" else f"This is {'an' if kind[0] in 'AFM' else 'a'} {kind} file. Phrase Pilot can only work with cues in MP3 files."
+
+
 def status(path):
     try:
         return "cloud" if getattr(os.stat(path), "st_flags", 0) & SF_DATALESS else "ok"
@@ -171,8 +177,8 @@ def detail(path):
     from dj_app.serato_write import added_pads, can_undo, read_cues
     tracks = load_tracks()
     track = pick(tracks, path)
-    existing, error = [], None
-    if track["status"] == "ok":
+    existing, error = [], no_cues(track)
+    if track["status"] == "ok" and not error:
         try:
             existing = read_cues(track["local"])
         except Exception:  # damaged tag: still show matches, but don't offer to write
@@ -197,6 +203,8 @@ def media(path):
         raise ValueError("macOS isn’t letting Phrase Pilot open this file. Allow its folder in System Settings, under "
                          "Privacy & Security, Files and Folders.") from None
     except Exception:
+        if not local.lower().endswith(".mp3"):
+            raise ValueError("There’s no waveform for this kind of file. You can still play it.") from None
         raise ValueError("The audio can’t be read. The file may be damaged, or not really an MP3.") from None
 
 
@@ -207,6 +215,8 @@ def analyze_track(path):
         raise ValueError("This track is only in iCloud. Download it in Finder first.")
     if state == "missing":
         raise ValueError("The file is not where Serato expects it.")
+    if no_cues(track):
+        raise ValueError(no_cues(track))
     from dj_app.cues import analyze  # slow import, so only here
     result = analyze(track["local"])
     save_analyses({path: result})
@@ -240,7 +250,7 @@ def analyze_many():
     if serato_running():
         raise ValueError("Quit Serato first. Listening to a whole set is heavy, and cues can only be added while it’s closed.")
     wanted = set(json.load(sys.stdin)["paths"])
-    tracks = [t for t in load_tracks() if t["path"] in wanted and t["status"] == "ok"]
+    tracks = [t for t in load_tracks() if t["path"] in wanted and t["status"] == "ok" and not no_cues(t)]
     os.environ["OMP_NUM_THREADS"] = "1"
     with ProcessPoolExecutor(min(6, max(1, (os.cpu_count() or 2) - 2))) as pool:
         found = dict(zip([t["path"] for t in tracks], pool.map(_analyze_one, [t["local"] for t in tracks])))
@@ -259,6 +269,9 @@ def cue_state():
         if t is None or t["status"] != "ok":
             row["problem"] = "Not in your Serato library" if t is None else "Only in iCloud" if t["status"] == "cloud" else "File missing"
             continue
+        if no_cues(t):
+            row["problem"] = "Not an MP3, so cues can’t be added"
+            continue
         try:
             row["existing"] = read_cues(t["local"])
         except Exception:
@@ -273,6 +286,8 @@ def write_cues(path, cues):
     track = pick(load_tracks(), path)
     if track["status"] != "ok":
         raise ValueError("The song isn’t on this Mac, so cues can’t be added.")
+    if no_cues(track):
+        raise ValueError(no_cues(track))
     return write(track["local"], json.loads(cues))
 
 
@@ -286,6 +301,8 @@ def _each(songs, job):
         try:
             if t is None or t["status"] != "ok":
                 raise ValueError("The song isn’t on this Mac.")
+            if no_cues(t):
+                raise ValueError("Not an MP3")
             job(s, t["local"])
         except Exception as e:
             error = str(e) or type(e).__name__
@@ -340,6 +357,15 @@ def live():
         "base": song_id(current["title"], current["artist"])}
     played = {by_path[p]["base"] for p in (*state["played"], *(d["path"] for d in state["decks"])) if p in by_path}
     return {"id": current["id"], "matches": matches(seed, tracks, played)}
+
+
+def belongs(crate):
+    """Songs that look like they belong in this crate, best first."""
+    from dj_app.belongs import suggest
+    crates = load_crates()
+    if crate not in crates:
+        raise ValueError("That crate isn’t in Serato any more.")
+    return [t["path"] for _, t in suggest(crate, load_tracks(), crates)]
 
 
 def mark():
@@ -418,7 +444,7 @@ def main():
     try:
         out = {"library": library, "scan": scan, "detail": detail, "media": media, "analyze": analyze_track, "now": now, "live": live,
                "write": write_cues, "undo": undo_cues, "cue-state": cue_state, "analyze-many": analyze_many,
-               "write-many": write_many, "undo-many": undo_many, "sets": sets, "mark": mark,
+               "write-many": write_many, "undo-many": undo_many, "sets": sets, "mark": mark, "belongs": belongs,
                "save-set": save_set, "delete-set": delete_set, "export-set": export_set,
                "draft-set": draft_set, "ai": ai_state, "check-key": check_key, "save-key": save_key, "remove-key": remove_key,
                "backups": backups, "tidy-backups": tidy_backups, "copy": copy_cues}[cmd](*args)

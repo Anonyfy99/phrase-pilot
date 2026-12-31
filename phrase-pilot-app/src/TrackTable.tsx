@@ -47,7 +47,7 @@ export function sortTracks(rows: Track[], { by, dir }: Sort, compareTo: Track | 
 export default function TrackTable({ rows, selected, marks, onSelect, onMarks, onAdd, onMenu, onPlay, filters, copies, compareTo, sort, onSort, columns, onColumns, height, onHeight, reveal, playing, inSet, empty }: {
   rows: Track[]; selected: string | null; marks: Set<string>; onSelect: (path: string) => void; onMarks: (m: Set<string>) => void;
   onAdd: () => void; onMenu: (e: MouseEvent, t: Track) => void; onPlay: (t: Track) => void; filters: Filters; copies: Map<string, Track[]> | null;
-  compareTo: Track | null; sort: Sort; onSort: (s: Sort) => void; columns: ColumnId[]; onColumns: (c: ColumnId[]) => void;
+  compareTo: Track | null; sort: Sort | null; onSort: (s: Sort) => void; columns: ColumnId[]; onColumns: (c: ColumnId[]) => void;
   height: number; onHeight: (h: number) => void; reveal: number; playing: string | null; inSet: (t: Track) => boolean; empty: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null), anchor = useRef<string | null>(null);
@@ -136,6 +136,7 @@ export default function TrackTable({ rows, selected, marks, onSelect, onMarks, o
         const more = copies?.get(t.song)?.length ?? 0;
         return <>{t.path === playing && <Icon name="play" />}<span>{t.title}</span>
           {t.status !== "ok" && <small>{t.status === "cloud" ? "iCloud" : "Missing"}</small>}
+          {!/\.mp3$/i.test(t.path) && <small title="Plays, but cues can only be added to MP3 files">{t.path.split(".").pop()!.toUpperCase()}</small>}
           <Version label={t.label} />
           {inSet(t) && <span className="inset" title="In the current set"><Icon name="check" /></span>}
           {more > 1 && <small title={`${more} copies in your library`}>×{more}</small>}</>;
@@ -172,9 +173,9 @@ export default function TrackTable({ rows, selected, marks, onSelect, onMarks, o
       <div className="thead" style={{ gridTemplateColumns: grid, minWidth: least }} onContextMenu={columnMenu}>
         {shown.map((c) => (
           <div key={c.id} className={c.right ? "right" : ""}>
-            <button title={c.tip} aria-label={`Sort by ${c.label}`} className={sort.by === c.id ? "on" : ""}
-              onClick={() => onSort({ by: c.id, dir: sort.by === c.id && sort.dir === 1 ? -1 : 1 })}>
-              {c.label}{sort.by === c.id && <i>{sort.dir === 1 ? "▲" : "▼"}</i>}</button>
+            <button title={c.tip} aria-label={`Sort by ${c.label}`} className={sort?.by === c.id ? "on" : ""}
+              onClick={() => onSort({ by: c.id, dir: sort?.by === c.id && sort.dir === 1 ? -1 : 1 })}>
+              {c.label}{sort?.by === c.id && <i>{sort.dir === 1 ? "▲" : "▼"}</i>}</button>
             <span className="grab" onPointerDown={resize(c)} onDoubleClick={() => setWidths(({ [c.id]: _, ...rest }) => rest)} />
           </div>
         ))}

@@ -104,7 +104,7 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
   const zone = useMemo<[number, number] | null>(() => (out === undefined || !bar ? null : [out / 1000, (out + 8 * bar) / 1000]), [out, bar]);
   const played = track.plays ? `played in ${track.plays} session${track.plays > 1 ? "s" : ""}` : "";
   const facts = [played, track.album === track.title ? "" : track.album, yearOf(track), genreOf(track)].filter(Boolean).join(" · ");
-  const already = inSet(track);
+  const already = inSet(track), isMp3 = /\.mp3$/i.test(track.path);
 
   return (
     <>
@@ -130,12 +130,13 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
       {track.status === "cloud" && <p className="note">This file is only in iCloud. Download it in Finder, then read the library again to play or analyze it.</p>}
       {track.status === "missing" && <p className="note">The file isn’t where Serato expects it.</p>}
       {ok && (media ? <Waveform path={track.path} media={media} marks={marks} window={zone} player={player} onTheme={theme} />
+        : mediaError && !isMp3 ? <><p className="quiet">{mediaError}</p><div className="actions"><button onClick={() => player.toggle(track.path)}><Icon name={player.playing && player.path === track.path ? "pause" : "play"} />{player.playing && player.path === track.path ? "Pause" : "Play"}</button></div></>
         : mediaError ? <p className="error">{mediaError} <button className="link" onClick={() => revealItemInDir(track.path).catch((e) => setError(String(e)))}>Show in Finder</button></p> : <div className="wave loading" aria-label="Reading the audio" />)}
       {slow && <p className="note" role="status">Still waiting for this file. If macOS is asking whether Phrase Pilot may open the folder it’s in, choose Allow.</p>}
       {player.error && player.path === track.path && <p className="error">{player.error}</p>}
 
-      <Section id="cues" title="Hot cues" aside={info && <span>{existing.length} saved{planned.size > 0 && `, ${planned.size} planned`}</span>}>
-        {info && <div className="pads" aria-label="The eight hot cue pads">
+      <Section id="cues" title="Hot cues" aside={info && isMp3 && <span>{existing.length} saved{planned.size > 0 && `, ${planned.size} planned`}</span>}>
+        {info && isMp3 && <div className="pads" aria-label="The eight hot cue pads">
           {PADS.map((n) => {
             const saved = existing.find((c) => c.pad === n), next = planned.get(n);
             const ours = info.added.includes(n);
@@ -163,7 +164,7 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
           ))}
         </div>}
         {ok && !confirming && <div className="actions">
-          {!a && <button disabled={!!busy} onClick={() => run("analyze", () => invoke<Analysis>("analyze", { path: track.path }).then((r) => onAnalysis(track.path, r)))}>
+          {!a && isMp3 && <button disabled={!!busy} onClick={() => run("analyze", () => invoke<Analysis>("analyze", { path: track.path }).then((r) => onAnalysis(track.path, r)))}>
             {busy === "analyze" ? "Listening to the song…" : "Suggest cue points"}</button>}
           {chosen.length > 0 && <button disabled={!!busy || tooMany > 0} onClick={() => setConfirming(true)}>
             {busy === "write" ? "Adding…" : `Add ${chosen.length} cue${chosen.length > 1 ? "s" : ""} to song…`}</button>}
@@ -180,7 +181,7 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
           </div>
         </div>}
         {message && <p className="quiet" role="status">{message}</p>}
-        {info?.tag_error && <p className="error">{info.tag_error}</p>}
+        {info?.tag_error && <p className={isMp3 ? "error" : "quiet"}>{info.tag_error}</p>}
         {error && <p className="error">{error}</p>}
       </Section>
 

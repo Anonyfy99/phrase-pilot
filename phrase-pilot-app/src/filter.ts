@@ -125,6 +125,8 @@ export function oneCopyEach<T extends Searchable>(tracks: T[]): T[] {
 
 export const anyFilter = (f: Filters) => !!(f.text || f.min || f.max || f.key || f.energy[0] || f.cues || f.year || f.version || f.plays);
 
+/** Stands for the songs that are in none of your crates. */
+export const NO_CRATE = "In no crate";
 export type Crate = { label: string; name: string; real: boolean; children: Crate[] };
 
 /** Turns "Parties / Starters" into nested crates. A parent that isn't a crate itself is only a folder. */

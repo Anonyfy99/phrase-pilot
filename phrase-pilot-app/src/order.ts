@@ -6,14 +6,15 @@ type Song = Pick<Track, "bpm" | "key" | "energy" | "artist"> | undefined;
 export type Shape = "shape" | "build" | "smooth";
 const BLANK = { bpm: 0, key: null, energy: null, artist: "" };
 
-/** How rough it is to go from one song to the next. 0 is seamless; a cut costs more than anything else can. */
-function rough(x: Song, y: Song): number {
+/** How rough it is to go from one song to the next. 0 is seamless; a cut costs more than anything else can.
+ *  Energy only counts when it is asked for: until it is your own rating it is a guess. */
+function rough(x: Song, y: Song, energy = true): number {
   const a = x ?? BLANK, b = y ?? BLANK, m = compare(a, b);
   const gap = Math.abs(m.tempo.delta ?? 0) * 100;
   const tempo = m.tempo.delta === null ? 3 : gap <= 3 ? gap * 0.1 : gap <= 6 ? 0.6 + (gap - 3) * 0.3 : 6 + Math.min(gap, 40) * 0.05;
   const key = { good: 0, ok: 0.6, unknown: 0.6, bad: 1.2 }[m.key.fit];
   const artist = a.artist && a.artist.toLowerCase() === b.artist.toLowerCase() ? 1.5 : 0;
-  return tempo + key + artist + Math.abs(m.energy ?? 1) * 0.15;
+  return tempo + key + artist + (energy ? Math.abs(m.energy ?? 1) * 0.15 : 0);
 }
 
 export const tally = (songs: Song[]) => {
@@ -42,8 +43,8 @@ export function bestPlaces(songs: Song[], t: NonNullable<Song>, top = 3): number
   if (!(t.bpm > 0)) return [];
   const all = Array.from({ length: songs.length + 1 }, (_, at) => {
     const near = [at > 0 && compare(songs[at - 1] ?? BLANK, t), at < songs.length && compare(t, songs[at] ?? BLANK)];
-    return { at, cut: near.some((m) => m && m.cut), cost: (at ? rough(songs[at - 1], t) : 0) + (at < songs.length ? rough(t, songs[at]) : 0)
-      - (at && at < songs.length ? rough(songs[at - 1], songs[at]) : 0) };
+    return { at, cut: near.some((m) => m && m.cut), cost: (at ? rough(songs[at - 1], t, false) : 0) + (at < songs.length ? rough(t, songs[at], false) : 0)
+      - (at && at < songs.length ? rough(songs[at - 1], songs[at], false) : 0) };
   }).sort((a, b) => a.cost - b.cost || a.at - b.at);
   const easy = all.filter((p) => !p.cut);
   return (easy.length ? easy : all).slice(0, top).map((p) => p.at);
@@ -70,7 +71,7 @@ export function reorder(songs: Song[], shape: Shape, limits: Limits = {}): numbe
   });
   const cost = new Float32Array(n * n), place = new Float32Array(n * n);
   for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
-    cost[a * n + b] = a === b ? 0 : rough(songs[a], songs[b]);
+    cost[a * n + b] = a === b ? 0 : rough(songs[a], songs[b], shape !== "smooth");
     if (goal[b] !== null) place[a * n + b] = songs[a]?.energy ? Math.abs(songs[a]!.energy! - goal[b]!) * 0.7 : 0;
   }
   const total = (o: ArrayLike<number>) => {
