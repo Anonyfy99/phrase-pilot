@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { filterTracks, NO_FILTERS, oneCopyEach, searchText, tempoFit, type Filters } from "./filter";
+import SetView from "./SetView";
+import { findSong, insert, newSet } from "./sets";
+import type { Analysis, DjSet, Track } from "./types";
 import "./App.css";
 
-type Cue = [name: string, ms: number];
-type Analysis = { bpm: number; bar_ms: number; cues: Cue[] };
-type Track = {
-  path: string; title: string; artist: string; genre: string; bpm: number; key: string | null;
-  seconds: number | null; status: "ok" | "cloud" | "missing"; analysis: Analysis | null;
-  song: string; energy: number | null; cues: number; file: string;
-};
 type Library = { tracks: Track[]; crates: Record<string, string[]> };
 type Info = {
   matches: Match[]; existing: { pad: number; ms: number; name: string }[]; tag_error: string | null; can_undo: boolean;
@@ -24,6 +20,7 @@ type SmartCrate = Filters & { name: string };
 type SortKey = "title" | "artist" | "bpm" | "key";
 
 const ROW = 44;
+const NONE: string[] = [];
 const MODES: [Mode, string][] = [["any", "Any energy"], ["hold", "Hold"], ["lift", "Lift"], ["cool", "Cool down"]];
 const KEYS = Array.from({ length: 12 }, (_, i) => [`${i + 1}A`, `${i + 1}B`]).flat();
 const CUE_COLORS: Record<string, string> = {
@@ -38,7 +35,7 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60))
 const bpmText = (b: number) => (b > 0 ? b.toFixed(b % 1 ? 1 : 0) : "–");
 /** True when a shortcut key was meant for the page, not for a text box or a button. */
 const freeKey = (e: KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey &&
-  (e.target === document.body || (e.target instanceof Element && !!e.target.closest(".list")));
+  (e.target === document.body || (e.target instanceof Element && e.target.matches(".list, [role=option]")));
 const keyRank = (k: string | null) => (k ? parseInt(k) * 2 + (k.endsWith("B") ? 1 : 0) : 99);
 
 function loadSmart(): SmartCrate[] {
@@ -58,7 +55,12 @@ export default function App() {
   const [allCopies, setAllCopies] = useState(false);
   const [scanning, setScanning] = useState(false);
   const search = useRef<HTMLInputElement>(null);
-  const [showLive, setShowLive] = useState(false);
+  const [view, setView] = useState<"library" | "live" | "set">("library");
+  const [sets, setSets] = useState<DjSet[]>([]);
+  const [setId, setSetId] = useState<string | null>(() => localStorage.getItem("activeSet"));
+  const [setsError, setSetsError] = useState("");
+  const [past, setPast] = useState<Record<string, DjSet[]>>({});
+  const saving = useRef<Promise<void>>(Promise.resolve());
   const [live, setLive] = useState<LiveState | null>(null);
   const [liveError, setLiveError] = useState("");
 
@@ -122,6 +124,58 @@ export default function App() {
     setLib((l) => l && { ...l, tracks: l.tracks.map((t) => (t.path === path ? { ...t, analysis } : t)) });
   }, []);
 
+  const active = sets.find((s) => s.id === setId);
+  const latest = useRef<DjSet | undefined>(undefined);  // up to date even before the next redraw
+  latest.current = active;
+  useEffect(() => {
+    invoke<{ sets: DjSet[]; unreadable: string[] }>("sets").then((r) => {
+      setSets(r.sets);
+      if (r.unreadable.length) setSetsError(`Couldn’t read ${r.unreadable.join(", ")} in the sets folder.`);
+    }, (e) => setSetsError(String(e)));
+  }, []);
+  useEffect(() => { if (setId) localStorage.setItem("activeSet", setId); }, [setId]);
+
+  /** Shows the new version at once and saves it. Saves run one after another so an older one can't win. */
+  const store = (next: DjSet) => {
+    if (!latest.current || latest.current.id === next.id) latest.current = next;
+    setSets((l) => (l.some((s) => s.id === next.id) ? l.map((s) => (s.id === next.id ? next : s)) : [...l, next]));
+    saving.current = saving.current.catch(() => {}).then(() => invoke<void>("save_set", { set: next }))
+      .then(() => setSetsError(""));
+    saving.current.catch((e) => setSetsError(`This set isn’t saved: ${e}`));
+  };
+  const changeSet = (old: DjSet, patch: Partial<DjSet>) => {
+    setPast((p) => ({ ...p, [old.id]: [...(p[old.id] ?? []).slice(-49), old] }));
+    store({ ...old, ...patch });
+  };
+  const undoSet = (id: string) => {
+    const before = past[id]?.slice(-1)[0];
+    if (!before) return;
+    setPast((p) => ({ ...p, [id]: p[id].slice(0, -1) }));
+    store(before);
+  };
+  const createSet = () => {
+    let name = "New set", n = 2;
+    while (sets.some((s) => s.name === name)) name = `New set ${n++}`;
+    const made = newSet(name);
+    setSetId(made.id);
+    return made;
+  };
+  const deleteSet = (id: string) => {
+    saving.current = saving.current.catch(() => {}).then(() => invoke<void>("delete_set", { id }));
+    saving.current.then(() => { setSets((l) => l.filter((s) => s.id !== id)); setView("library"); },
+      (e) => setSetsError(`Couldn’t delete the set: ${e}`));
+  };
+  /** Adds a song after the selected one when that is in the set and showing, otherwise at the end. */
+  const addToSet = (t: Track) => {
+    const current = latest.current;
+    const target = current ?? createSet();
+    if (findSong(target.items, t, byPath) >= 0) return;
+    const at = view === "set" ? target.items.findIndex((i) => i.path === selected) : -1;
+    const items = insert(target.items, t, at < 0 ? target.items.length : at + 1);
+    if (current) changeSet(target, { items }); else store({ ...target, items });
+  };
+  const inSet = (t: Track) => !!active && findSong(active.items, t, byPath) >= 0;
+
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
   const filtered = Object.values(filters).some(Boolean);
   const track = selected ? byPath.get(selected) : undefined;
@@ -148,18 +202,27 @@ export default function App() {
     <div className="app">
       <nav aria-label="Crates">
         <h1>Phrase Pilot</h1>
-        <button className={showLive ? "on" : ""} onClick={() => setShowLive(true)}>
+        <button className={view === "live" ? "on" : ""} onClick={() => setView("live")}>
           <span>Live in Serato</span>{live?.decks.some((d) => d.played) && <em>playing</em>}
         </button>
-        <button className={!showLive && crate === null && !filtered ? "on" : ""}
-          onClick={() => { setShowLive(false); setCrate(null); setFilters(NO_FILTERS); }}>
+        <button className={view === "library" && crate === null && !filtered ? "on" : ""}
+          onClick={() => { setView("library"); setCrate(null); setFilters(NO_FILTERS); }}>
           <span>All tracks</span><em>{allCopies ? lib.tracks.length : copies.size}</em>
         </button>
+        <h2>Sets</h2>
+        {sets.map((s) => (
+          <button key={s.id} title={s.name} className={view === "set" && s.id === setId ? "on" : ""}
+            onClick={() => { setSetId(s.id); setView("set"); }}>
+            <span>{s.name}{s.id === setId && view !== "set" && <small> adding here</small>}</span><em>{s.items.length}</em>
+          </button>
+        ))}
+        <button className="save" onClick={() => { store(createSet()); setView("set"); }}>+ New set</button>
+        {setsError && <p className="error hint">{setsError}</p>}
         <h2>Smart crates</h2>
         {smart.map((s) => (
           <div className="smart" key={s.name}>
             <button onClick={() => {
-              setShowLive(false);
+              setView("library");
               setCrate(null);
               setFilters({ text: s.text, min: s.min, max: s.max, key: s.key });
             }}><span>{s.name}</span></button>
@@ -183,15 +246,21 @@ export default function App() {
         )}
         <h2>Serato crates</h2>
         {Object.entries(lib.crates).map(([name, paths]) => (
-          <button key={name} title={name} className={!showLive && crate === name ? "on" : ""}
-            onClick={() => { setShowLive(false); setCrate(name); }}>
+          <button key={name} title={name} className={view === "library" && crate === name ? "on" : ""}
+            onClick={() => { setView("library"); setCrate(name); }}>
             <span>{name}</span><em>{count(paths)}</em>
           </button>
         ))}
       </nav>
 
-      {showLive ? (
+      {view === "live" ? (
         <main><Live state={live} error={liveError} byPath={byPath} mode={mode} onMode={setMode} onSelect={setSelected} /></main>
+      ) : view === "set" && active ? (
+        <main>
+          <SetView key={active.id} set={active} byPath={byPath} selected={selected} onSelect={setSelected}
+            onChange={(patch) => changeSet(active, patch)} onDelete={() => deleteSet(active.id)}
+            onUndo={past[active.id]?.length ? () => undoSet(active.id) : null} flush={() => saving.current} />
+        </main>
       ) : <main>
         <div className="filters">
           <input type="search" ref={search} placeholder="Search songs and crates  ( / )" aria-label="Search"
@@ -210,7 +279,7 @@ export default function App() {
           {header("title", "Title")}{header("artist", "Artist")}{header("bpm", "BPM")}{header("key", "Key")}
           <span className="col-time">Time</span>
         </div>
-        <TrackList rows={rows} selected={selected} onSelect={setSelected} filters={filters}
+        <TrackList rows={rows} selected={selected} onSelect={setSelected} onAdd={addToSet} filters={filters}
           copies={allCopies ? null : copies} empty={filtered ? (
             <>No songs {crate ? `in ${crate} ` : ""}match your filters: {[
               filters.text.trim() && `“${filters.text.trim()}”`,
@@ -229,6 +298,8 @@ export default function App() {
       <aside aria-label="Selected track">
         {track
           ? <Detail key={track.path} track={track} byPath={byPath} mode={mode} onMode={setMode}
+              skip={view === "set" && active ? active.items.map((i) => i.path) : NONE}
+              setName={active?.name ?? "a new set"} inSet={inSet} onAdd={addToSet}
               copies={copies.get(track.song) ?? []} onSelect={setSelected} onAnalysis={saveAnalysis} />
           : <p className="empty">Pick a track to see what mixes well after it and where its cue points could go.</p>}
       </aside>
@@ -237,8 +308,8 @@ export default function App() {
 }
 
 /** Draws only the visible rows, so thousands of tracks scroll smoothly. */
-function TrackList({ rows, selected, onSelect, filters, copies, empty }: {
-  rows: Track[]; selected: string | null; onSelect: (path: string) => void;
+function TrackList({ rows, selected, onSelect, onAdd, filters, copies, empty }: {
+  rows: Track[]; selected: string | null; onSelect: (path: string) => void; onAdd: (t: Track) => void;
   filters: Filters; copies: Map<string, Track[]> | null; empty: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
@@ -253,6 +324,8 @@ function TrackList({ rows, selected, onSelect, filters, copies, empty }: {
 
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
+      const picked = e.key === "Enter" && freeKey(e) && !e.repeat && rows.find((t) => t.path === selected);
+      if (picked) { e.preventDefault(); onAdd(picked); return; }
       const down = e.key === "ArrowDown";
       if (!down && e.key !== "ArrowUp") return;
       if (!freeKey(e) && !(e.target instanceof HTMLInputElement && e.target.type === "search")) return;
@@ -267,7 +340,7 @@ function TrackList({ rows, selected, onSelect, filters, copies, empty }: {
     };
     window.addEventListener("keydown", press);
     return () => window.removeEventListener("keydown", press);
-  }, [rows, selected, onSelect]);
+  }, [rows, selected, onSelect, onAdd]);
 
   const first = Math.max(0, Math.floor(view.top / ROW) - 6);
   const speed = (t: Track) => {
@@ -313,17 +386,20 @@ function EnergyChoice({ mode, onMode }: { mode: Mode; onMode: (m: Mode) => void 
   );
 }
 
-function Matches({ list, byPath, onSelect }: {
+function Matches({ list, byPath, onSelect, onAdd, inSet, setName }: {
   list: Match[]; byPath: Map<string, Track>; onSelect: (path: string) => void;
+  onAdd?: (t: Track) => void; inSet?: (t: Track) => boolean; setName?: string;
 }) {
   return list.map((m) => {
     const t = byPath.get(m.path);
     return t && (
-      <button className="match" key={m.path} onClick={() => onSelect(m.path)}>
+      <div className="match-row" key={m.path}><button className="match" onClick={() => onSelect(m.path)}>
         <span><b>{t.title}</b><small>{t.artist}{t.status === "cloud" && " · iCloud only"}</small>
           <small className="why"><i>{m.difficulty}</i> · {m.reasons.join(" · ")}</small></span>
         <span className="nums">{bpmText(t.bpm)}<small>{t.key}</small></span>
       </button>
+      {onAdd && <button className="plus" disabled={inSet?.(t)} title={inSet?.(t) ? `Already in ${setName}` : `Add to ${setName}`}
+        aria-label={`Add ${t.title} to ${setName}`} onClick={() => onAdd(t)}>{inSet?.(t) ? "✓" : "+"}</button>}</div>
     );
   });
 }
@@ -386,8 +462,9 @@ function Live({ state, error, byPath, mode, onMode, onSelect }: {
   );
 }
 
-function Detail({ track, byPath, mode, onMode, copies, onSelect, onAnalysis }: {
+function Detail({ track, byPath, mode, onMode, skip, setName, inSet, onAdd, copies, onSelect, onAnalysis }: {
   track: Track; byPath: Map<string, Track>; mode: Mode; onMode: (m: Mode) => void; copies: Track[];
+  skip: string[]; setName: string; inSet: (t: Track) => boolean; onAdd: (t: Track) => void;
   onSelect: (path: string) => void; onAnalysis: (path: string, a: Analysis) => void;
 }) {
   const [info, setInfo] = useState<Info | null>(null);
@@ -402,12 +479,13 @@ function Detail({ track, byPath, mode, onMode, copies, onSelect, onAnalysis }: {
   const audio = useRef<HTMLAudioElement>(null);
 
   const asked = useRef(0);
+  const skipped = [...skip].sort().join("\n");  // moving songs around needs no new lookup
   const refresh = useCallback(() => {
     const id = ++asked.current;  // only the newest answer counts
-    return invoke<Info>("detail", { path: track.path, mode }).then(
+    return invoke<Info>("detail", { path: track.path, mode, skip: skipped.split("\n").filter(Boolean) }).then(
       (r) => { if (id === asked.current) { setInfo(r); setInfoError(""); } },
       (e) => { if (id === asked.current) setInfoError(String(e)); });
-  }, [track.path, mode]);
+  }, [track.path, mode, skipped]);
   useEffect(() => {
     const timer = window.setTimeout(refresh, 150);  // so holding an arrow key doesn't look up every song passed
     return () => clearTimeout(timer);
@@ -463,6 +541,8 @@ function Detail({ track, byPath, mode, onMode, copies, onSelect, onAnalysis }: {
       <h2 className="title">{track.title}</h2>
       <p className="by">{track.artist || "Unknown artist"}</p>
       <p className="facts"><b>{bpmText(track.bpm)}</b> BPM <b>{track.key ?? "–"}</b> key{track.energy && <> <b>{track.energy}</b> energy</>}</p>
+      <button className="action add" disabled={inSet(track)} onClick={() => onAdd(track)}>
+        {inSet(track) ? `In ${setName}` : `Add to ${setName}`}</button>
       {copies.length > 1 && (
         <details className="copies">
           <summary>{copies.length} copies in your library</summary>
@@ -560,7 +640,7 @@ function Detail({ track, byPath, mode, onMode, copies, onSelect, onAnalysis }: {
         {infoError && <p className="error">{infoError}</p>}
         {!info && !infoError && <p className="hint">Finding matches…</p>}
         {info?.matches.length === 0 && <p className="hint">{noMatch(mode, track.energy)}</p>}
-        {info && <Matches list={info.matches} byPath={byPath} onSelect={onSelect} />}
+        {info && <Matches list={info.matches} byPath={byPath} onSelect={onSelect} onAdd={onAdd} inSet={inSet} setName={setName} />}
       </section>
     </>
   );

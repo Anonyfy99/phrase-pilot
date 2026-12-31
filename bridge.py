@@ -1,7 +1,12 @@
 """JSON bridge between the desktop app and the Python code.
 
   bridge.py library          all tracks, crates and saved cue suggestions
-  bridge.py detail PATH MODE next-track suggestions and existing hot cues; MODE is any, hold, lift or cool
+  bridge.py detail PATH MODE SKIP  next-track suggestions and existing hot cues; MODE is any, hold, lift or cool,
+                             SKIP a JSON list of songs to leave out
+  bridge.py sets             saved sets
+  bridge.py save-set JSON    save one set
+  bridge.py delete-set ID    move a set to sets/deleted
+  bridge.py export-set ID    add a set to Serato as a new crate
   bridge.py scan             measure energy and count cues for new or changed songs
   bridge.py analyze PATH     cue suggestions for one track (saved in results/app_cues.json)
   bridge.py now              what Serato is playing
@@ -10,7 +15,7 @@
   bridge.py undo PATH        take those cues out again
   bridge.py copy PATH        write the suggested cues into a COPY in test_copies/ (never the real file)
 
-Only `write` and `undo` change a song. Nothing here writes to Serato's own library.
+Only `write` and `undo` change a song. Only `export-set` writes to Serato's library, and only a new crate file.
 """
 import json
 import os
@@ -84,7 +89,7 @@ def library():
         rows.append({
             "path": t["path"], "title": t["title"], "artist": t["artist"], "genre": t["genre"], "bpm": t["bpm"],
             "key": "%d%s" % t["camelot"] if t["camelot"] else None, "seconds": seconds(t["length"]),
-            "status": t["status"], "analysis": cues, "song": t["song"], "energy": level.get(t["path"]),
+            "status": t["status"], "analysis": cues, "song": t["song"], "base": t["base"], "energy": level.get(t["path"]),
             "cues": t["cues"], "file": t["name"]})
     return {"tracks": rows, "crates": load_crates()}
 
@@ -112,17 +117,19 @@ def matches(seed, tracks, mode, played=()):
     return [{"path": m["track"]["path"], "difficulty": m["difficulty"], "reasons": m["reasons"]} for m in found]
 
 
-def detail(path, mode="any"):
+def detail(path, mode="any", skip="[]"):
     from dj_app.serato_write import can_undo, read_cues
     tracks = load_tracks()
     track = pick(tracks, path)
+    skip = set(json.loads(skip))
+    skipped = {t["base"] for t in tracks if t["path"] in skip}
     existing, error = [], None
     if track["status"] == "ok":
         try:
             existing = read_cues(track["local"])
         except Exception as e:  # damaged tag: still show matches, but don't offer to write
             error = f"Couldn’t read this song’s tags: {e}"
-    return {"matches": matches(track, tracks, mode), "existing": existing, "tag_error": error, "can_undo": can_undo(path)}
+    return {"matches": matches(track, tracks, mode, skipped), "existing": existing, "tag_error": error, "can_undo": can_undo(path)}
 
 
 def analyze_track(path):
@@ -177,6 +184,34 @@ def live(mode="any"):
     return {"id": current["id"], "matches": matches(seed, tracks, mode, played)}
 
 
+def sets():
+    from dj_app.sets import load
+    return load()
+
+
+def save_set(text):
+    from dj_app.sets import save
+    save(json.loads(text))
+
+
+def delete_set(set_id):
+    from dj_app.sets import delete
+    delete(set_id)
+
+
+def export_set(set_id):
+    from dj_app import recommend
+    from dj_app.serato_crate import export
+    chosen = next((s for s in sets()["sets"] if s["id"] == set_id), None)
+    if chosen is None:
+        raise ValueError("That set hasn’t been saved.")
+    known = {t["path"] for t in recommend.load_tracks()}
+    skipped = [i["title"] for i in chosen["items"] if i["path"] not in known]
+    paths = [i["path"] for i in chosen["items"] if i["path"] in known]
+    name = export(chosen["name"], paths, Path(recommend.DEFAULT_DB).parent / "Subcrates")
+    return {"name": name, "count": len(paths), "skipped": skipped}
+
+
 def copy_cues(path):
     from dj_app.cues import write_cues_to_copy
     track = pick(load_tracks(), path)
@@ -191,7 +226,8 @@ def main():
     cmd, args = sys.argv[1], sys.argv[2:]
     try:
         out = {"library": library, "scan": scan, "detail": detail, "analyze": analyze_track, "now": now, "live": live,
-               "write": write_cues, "undo": undo_cues, "copy": copy_cues}[cmd](*args)
+               "write": write_cues, "undo": undo_cues, "sets": sets,
+               "save-set": save_set, "delete-set": delete_set, "export-set": export_set, "copy": copy_cues}[cmd](*args)
     except Exception as e:
         sys.exit(str(e) or type(e).__name__)
     json.dump(out, sys.stdout)
