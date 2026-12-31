@@ -154,7 +154,7 @@ def label(package):
     """A Python package's licence, the SPDX way when it gives one."""
     info, name = package.metadata, package.metadata["Name"]
     kinds = [c.rsplit(" :: ", 1)[1].replace("MIT License", "MIT") for c in info.get_all("Classifier") or [] if c.startswith("License :: ")]
-    return LABELS.get(name) or info["License-Expression"] or info["License"] or " AND ".join(kinds)
+    return LABELS.get(name) or info.get("License-Expression") or info.get("License") or " AND ".join(kinds)
 
 
 def packed():
