@@ -38,6 +38,7 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
   const tracks = items.map((i) => byPath.get(i.path));
   const steps = tracks.map((t, i) => (i && t && tracks[i - 1] ? compare(tracks[i - 1]!, t) : null));
   const hard = steps.filter((s) => s?.cut).length;
+  const bare = tracks.filter((t) => t?.status === "ok" && !t.cues).length;
   const away = tracks.filter((t) => t?.status !== "ok").length;
 
   /** Runs on this Mac and costs nothing. */
@@ -116,8 +117,7 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
               { label: "Keep the energy curve", run: () => smooth("shape") },
               { label: "Build to a peak (can change song 1)", run: () => smooth("build") },
               { label: "Best tempo and key flow only", run: () => smooth("smooth") }])}>Reorder</button>
-          <button disabled={!items.length} title="Suggest hot cues for every song, then review them before anything is added" onClick={() => { setMessage(""); setAsking(null); setCueing(true); }}>Hot cues…</button>
-          <button className="action" disabled={busy || !items.length} onClick={() => setAsking("export")}>{busy ? "Exporting…" : "Export to Serato"}</button>
+          <button disabled={busy || !items.length} onClick={() => setAsking("export")}>{busy ? "Exporting…" : "Export to Serato"}</button>
           <button className="icon-button" aria-label="More set actions" onClick={(e) => openMenu(e, () => [
             { label: "Delete set…", danger: true, run: () => setAsking("delete") }])}><Icon name="more" /></button>
         </div>
@@ -130,6 +130,9 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
           {hard > 0 && <span className="warn">{hard} cut{hard > 1 && "s"} over 6% tempo change</span>}
           {away > 0 && <span className="error">{away} not on this Mac</span>}
         </p>
+        {items.length > 0 && <button className="cue-bar" onClick={() => { setMessage(""); setAsking(null); setCueing(true); }}>
+          <Icon name="flag" /><b>Add hot cues to this set</b>
+          <span>{bare ? `${bare} of ${items.length} song${items.length === 1 ? " has" : "s have"} none. ` : ""}You review them first</span><Icon name="chevron" /></button>}
         <PlanSet draft={draft} onAsk={onAsk} ai={ai} onAi={onAi} empty={!items.length} />
         {asking === "export" && (
           <div className="note">

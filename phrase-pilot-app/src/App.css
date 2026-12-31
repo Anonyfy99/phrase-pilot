@@ -369,3 +369,5 @@ main { container-type: inline-size; }
 .review-row:not(.on) .chips button { opacity: .5; } .chips small { color: var(--dim); font-size: 11px; } .chips small.warn { color: var(--mid); }
 .review-more { padding: 2px 14px 12px 40px; } .review-more .suggested { max-width: 460px; }
 .review-options .show { margin-left: auto; } .review-options select { height: 22px; font-size: 12px; } .facts-line .link.warn { color: var(--mid); font-size: 12px; }
+.cue-bar { width: 100%; min-height: 40px; display: flex; align-items: center; gap: 10px; padding: 6px 14px; margin-bottom: 10px; border-radius: 6px; background: var(--accent); color: var(--on-accent); text-align: left; }
+.cue-bar:hover { filter: brightness(1.07); } .cue-bar b { font-size: 14px; font-weight: 650; white-space: nowrap; } .cue-bar span { flex: 1; font-size: 12px; opacity: .8; } .cue-bar .icon { flex: none; }
