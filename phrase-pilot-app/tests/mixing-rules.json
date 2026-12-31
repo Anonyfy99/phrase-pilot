@@ -1,0 +1,11 @@
+{
+  "about": "Key and tempo rules exist in Python (recommend.py, camelot.py) and in the app (mix.ts). Both test suites check these cases, so the two can't drift apart.",
+  "keys": [
+    ["8A", "8A", "good"], ["8A", "8B", "good"], ["8A", "9A", "good"], ["8A", "7A", "good"], ["12A", "1A", "good"], ["1B", "12B", "good"],
+    ["8A", "10A", "ok"], ["1A", "11A", "ok"], ["8A", "9B", "bad"], ["8A", "10B", "bad"], ["8A", "11A", "bad"], ["8A", "2A", "bad"]
+  ],
+  "tempos": [
+    [100, 100, 1, 0, "good"], [100, 103, 1, 0.03, "good"], [100, 103.1, 1, 0.031, "ok"], [100, 106, 1, 0.06, "ok"], [100, 94, 1, 0.06, "ok"],
+    [100, 107, 1, 0.07, "bad"], [140, 70, 2, 0, "good"], [70, 140, 0.5, 0, "good"], [72, 140, 0.5, 0.0278, "good"], [90, 126, 0.5, 0.3, "bad"]
+  ]
+}

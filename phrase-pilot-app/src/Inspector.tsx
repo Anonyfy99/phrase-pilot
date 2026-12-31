@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import Transitions, { type Desk } from "./Transitions";
 import Waveform, { loadMedia, type Mark, type Media } from "./Waveform";
-import { CUE_COLORS, freePads, GUESSES, PADS, planCues, type Edits } from "./cues";
+import { CUE_COLORS, freePads, PADS, planCues, trust, type Edits } from "./cues";
 import { bpmText, clock, genreOf } from "./mix";
 import { Energy, freeKey, Icon, Section } from "./ui";
 import type { Analysis, Info, Track } from "./types";
@@ -109,7 +110,7 @@ export default function Inspector({ track, desk, copies, hideSet, comparing, the
       <dl className="vitals">
         <div><dt>BPM</dt><dd>{bpmText(track.bpm)}</dd></div>
         <div><dt>Key</dt><dd>{track.key ?? "–"}</dd></div>
-        <div><dt>Energy</dt><dd><Energy value={track.energy} /></dd></div>
+        <div><dt title="Estimated from the sound">Energy est.</dt><dd><Energy value={track.energy} /></dd></div>
         <div><dt>Time</dt><dd>{media ? clock(media.seconds) : track.seconds ? clock(track.seconds) : "–"}</dd></div>
       </dl>
       <div className="primary">
@@ -120,7 +121,7 @@ export default function Inspector({ track, desk, copies, hideSet, comparing, the
       {track.status === "cloud" && <p className="note">This file is only in iCloud. Download it in Finder, then read the library again to play or analyze it.</p>}
       {track.status === "missing" && <p className="note">The file isn’t where Serato expects it.</p>}
       {ok && (media ? <Waveform path={track.path} media={media} marks={marks} window={zone} player={player} onTheme={theme} />
-        : mediaError ? <p className="error">Couldn’t read the audio: {mediaError}</p> : <div className="wave loading" aria-label="Reading the audio" />)}
+        : mediaError ? <p className="error">{mediaError} <button className="link" onClick={() => revealItemInDir(track.path).catch((e) => setError(String(e)))}>Show in Finder</button></p> : <div className="wave loading" aria-label="Reading the audio" />)}
       {slow && <p className="note" role="status">Still waiting for this file. If macOS is asking whether Phrase Pilot may open the folder it’s in, choose Allow.</p>}
       {player.error && player.path === track.path && <p className="error">{player.error}</p>}
 
@@ -144,7 +145,7 @@ export default function Inspector({ track, desk, copies, hideSet, comparing, the
             <div className="cue" key={c.name}>
               <input type="checkbox" aria-label={`Plan ${c.name}`} checked={c.on} disabled={c.taken || !canPlan} onChange={(e) => edit(c.name, { on: e.target.checked })} />
               <button className="name" disabled={!ok} onClick={() => play(c.ms)}><i style={{ background: CUE_COLORS[c.name] }} />{c.name}
-                <small>{c.taken ? "saved" : padOf(c.name) ? `pad ${padOf(c.name)}` : GUESSES.includes(c.name) ? "loudness guess" : "suggested"}</small></button>
+                <small>{c.taken ? "saved" : padOf(c.name) ? `pad ${padOf(c.name)}` : trust(c.name)}</small></button>
               <button className="nudge" disabled={c.taken} aria-label={`Move ${c.name} back one bar`} title="Back one bar" onClick={() => nudge(c.name, c.ms, -1)}>−</button>
               <time>{clock(c.ms / 1000)}</time>
               <button className="nudge" disabled={c.taken} aria-label={`Move ${c.name} forward one bar`} title="Forward one bar" onClick={() => nudge(c.name, c.ms, 1)}>+</button>

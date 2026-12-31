@@ -33,8 +33,19 @@ def local_path(mac_path):
 def load_tracks(db_path=DEFAULT_DB):
     with tempfile.TemporaryDirectory() as d:
         tmp = Path(d) / "database V2"
-        shutil.copy(db_path, tmp)
-        db = DatabaseV2(tmp)
+        try:
+            shutil.copy(db_path, tmp)
+        except FileNotFoundError:
+            raise ValueError("There’s no Serato library in your Music folder yet. Open Serato DJ, add some music, "
+                             "quit Serato, then try again.") from None
+        except PermissionError:
+            raise ValueError("macOS isn’t letting Phrase Pilot open your Music folder. Allow it in System Settings, "
+                             "under Privacy & Security, Files and Folders, then try again.") from None
+        try:
+            db = DatabaseV2(tmp)
+        except Exception:
+            raise ValueError("Serato’s library file is incomplete or damaged. Open Serato DJ, let it finish loading, "
+                             "quit it, then try again. Phrase Pilot hasn’t changed anything.") from None
     F = db.Fields
     rows = []
     for t in db.get_tracks():
@@ -65,7 +76,7 @@ def tempo_gap(a, b):
     """(relative difference, multiplier) with half and double time counted as the same tempo."""
     if a <= 0 or b <= 0:
         return None, 1
-    return min((abs(b * m / a - 1), m) for m in (1, 2, 0.5))
+    return min((round(abs(b * m / a - 1), 6), m) for m in (1, 2, 0.5))
 
 
 def tempo_score(gap):

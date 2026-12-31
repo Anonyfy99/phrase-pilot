@@ -105,7 +105,7 @@ async fn sets() -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 async fn save_set(set: serde_json::Value) -> Result<serde_json::Value, String> {
-    bridge(vec!["save-set".into(), set.to_string()]).await
+    bridge_with(vec!["save-set".into()], set.to_string()).await
 }
 
 #[tauri::command]
@@ -144,6 +144,16 @@ async fn remove_key() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
+async fn backups() -> Result<serde_json::Value, String> {
+    bridge(vec!["backups".into()]).await
+}
+
+#[tauri::command]
+async fn tidy_backups() -> Result<serde_json::Value, String> {
+    bridge(vec!["tidy-backups".into()]).await
+}
+
+#[tauri::command]
 async fn analyze(path: String) -> Result<serde_json::Value, String> {
     bridge(vec!["analyze".into(), path]).await
 }
@@ -156,7 +166,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library, scan, detail, media, analyze, write_cues, undo_cues, cue_state, analyze_many, write_many, undo_many, now_playing, live_matches,
             sets, save_set, delete_set, export_set,
-            draft_set, ai, check_key, save_key, remove_key
+            draft_set, ai, check_key, save_key, remove_key, backups, tidy_backups
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
