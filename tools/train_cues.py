@@ -66,7 +66,7 @@ def main():
     from bridge import load_tracks
     with ProcessPoolExecutor(6) as ex:
         if CACHE.exists():
-            data = pickle.loads(CACHE.read_bytes())
+            data = pickle.loads(CACHE.read_bytes())  # noqa: S301  (written by this script, below)
         else:
             tracks = [t for t in load_tracks() if t["status"] == "ok"]
             data = [d for d in ex.map(example, tracks, chunksize=8) if d]
@@ -75,7 +75,7 @@ def main():
         for name in LABELS:
             use = [(fold(t), r, h[name]) for t, r, h in data if h[name].any()]
 
-            def job(skip):
+            def job(skip, use=use):
                 part = [u for u in use if u[0] != skip]
                 return np.vstack([u[1] for u in part]), np.concatenate([u[2] for u in part])
 

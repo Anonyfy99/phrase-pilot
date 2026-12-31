@@ -10,18 +10,19 @@ export default function Live({ state, error, desk }: { state: LiveState | null; 
   const [found, setFound] = useState<{ id: number | null; matches: Match[] } | null>(null);
   const [matchError, setMatchError] = useState("");
   const current = state?.decks.find((d) => d.played);
-  const onDecks = state?.decks.map((d) => d.id).join() ?? "";
+  const onDecks = state?.decks.map((d) => d.id).join() ?? "", playing = current?.id;
   useEffect(() => {
     let here = true;
     setMatchError("");
-    if (current) invoke<{ id: number | null; matches: Match[] }>("live_matches").then((r) => here && setFound(r), (e) => here && setMatchError(String(e)));
+    if (playing !== undefined) invoke<{ id: number | null; matches: Match[] }>("live_matches").then((r) => here && setFound(r), (e) => here && setMatchError(String(e)));
     return () => { here = false; };
-  }, [current?.id, onDecks]);
+  }, [playing, onDecks]);
   const known = current && desk.byPath.get(current.path);
   const seed = useMemo<Track | null>(() => known ?? (current ? {
     path: current.path, title: current.title, artist: current.artist, album: "", genre: "", year: "", bpm: current.bpm,
     key: /^\d{1,2}[AB]$/i.test(current.key) ? current.key.toUpperCase() : null,
-    seconds: null, status: "ok", analysis: null, added: null, song: "", base: "", energy: null, cues: 0, file: "", rated: false, plays: 0, label: "", checked: false } : null), [known, current?.id]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- what is on a deck keeps its id, so the id stands for all of it
+    seconds: null, status: "ok", analysis: null, added: null, song: "", base: "", energy: null, cues: 0, file: "", rated: false, plays: 0, label: "", checked: false } : null), [known, playing]);
 
   if (error) return <div className="blank"><h1>Can’t read what Serato is playing</h1><p className="error">{error}</p></div>;
   if (!state) return <div className="blank"><p>Looking for Serato…</p></div>;

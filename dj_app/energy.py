@@ -1,11 +1,13 @@
 """An estimate of how energetic each song sounds, from 1 (calmest tenth of the library) to 10.
 
-It hears how dense a recording is, not how a crowd reacts, so sparse floor-fillers come out too low. A simple mix of loudness, rhythmic activity and bass activity from four 12-second samples. Results are cached in
-results/scan.json, so only new or changed files are read again.
+It hears how dense a recording is, not how a crowd reacts, so sparse floor-fillers come out too low. A simple mix of
+loudness, rhythmic activity and bass activity from four 12-second samples. Results are cached in results/scan.json, so
+only new or changed files are read again.
 """
 import json
 import os
 from concurrent.futures import ProcessPoolExecutor
+from itertools import pairwise
 
 from .places import DATA
 
@@ -25,7 +27,7 @@ def _measure(path):
             freq, _, z = stft(y, f.samplerate, nperseg=2048, noverlap=1024, boundary=None, padded=False)
             power = np.abs(z) ** 2
             bands = np.log10(np.array([power[(freq >= a) & (freq < b)].sum(0)
-                                       for a, b in zip(edges[:-1], edges[1:])]) + 1e-8)
+                                       for a, b in pairwise(edges)]) + 1e-8)
             rise = np.maximum(np.diff(bands, axis=1), 0)
             rows.append([20 * np.log10(np.sqrt((y ** 2).mean()) + 1e-6), rise.mean(), rise[:5].mean()])
     out = np.mean(rows, 0)
@@ -95,7 +97,7 @@ def levels(done):
     if len(have) < 10:
         return {}
     import statistics
-    cols = list(zip(*(s for _, s in have)))
+    cols = list(zip(*(s for _, s in have), strict=False))
     mean, dev = [statistics.fmean(c) for c in cols], [statistics.pstdev(c) or 1 for c in cols]
-    order = sorted(have, key=lambda h: sum((v - m) / d for v, m, d in zip(h[1], mean, dev)))
+    order = sorted(have, key=lambda h: sum((v - m) / d for v, m, d in zip(h[1], mean, dev, strict=False)))
     return {p: 1 + i * 10 // len(order) for i, (p, _) in enumerate(order)}

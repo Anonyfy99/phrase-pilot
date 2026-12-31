@@ -43,6 +43,7 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
       refresh();
       if (ok) loadMedia(track.path).then((m) => here && setMedia(m), (e) => here && setMediaError(String(e)));
     }, 150);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- a counter, so the newest value is the right one
     return () => { here = false; asked.current++; clearTimeout(timer); };
   }, [refresh, ok, track.path]);
 
@@ -95,10 +96,12 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
   });
 
   const plan = JSON.stringify([existing, cues.filter((c) => !c.taken), [...planned].map(([p, c]) => [p, c.name])]);
+  /* oxlint-disable react-hooks/exhaustive-deps -- `plan` spells out everything used here, so equal cues don't draw the waveform again */
   const marks = useMemo<Mark[]>(() => [
     ...existing.map((c) => ({ ms: c.ms, label: `${c.pad}`, color: c.color, planned: false })),
     ...cues.filter((c) => !c.taken).map((c) => ({ ms: c.ms, label: c.name, color: CUE_COLORS[c.name] ?? "#999", planned: true })),
   ], [plan]);
+  /* oxlint-enable react-hooks/exhaustive-deps */
   const out = cues.find((c) => c.name === "MIX OUT")?.ms;
   const bar = a?.bar_ms;
   const zone = useMemo<[number, number] | null>(() => (out === undefined || !bar ? null : [out / 1000, (out + 8 * bar) / 1000]), [out, bar]);

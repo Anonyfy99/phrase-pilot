@@ -1,5 +1,4 @@
 """Tests on copies only: run with .venv/bin/python -m unittest. Your library is read, never written."""
-import json
 import shutil
 import sqlite3
 import tempfile

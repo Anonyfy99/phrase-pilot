@@ -5,6 +5,7 @@ tracks that already had labelled hot cues: see train_cues.py. DROP and BREAKDOWN
 in loudness; there were no labels to check them against.
 """
 import json
+from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +27,7 @@ def read_grid(path):
 def bar_times(grid, duration):
     """Start of every bar, and how many whole bars come before the grid's first marker (a downbeat)."""
     beats = []
-    for (p, n), (q, _) in zip(grid[:-1], grid[1:]):
+    for (p, n), (q, _) in pairwise(grid):
         beats += list(p + (q - p) * np.arange(n) / n)
     p, bpm = grid[-1]
     beats += list(np.arange(p, duration, 60 / bpm))
@@ -49,13 +50,13 @@ def features(path, grid):
     power, side_power = np.abs(z) ** 2, np.abs(stft(side, sr, **kw)[2]) ** 2
 
     def pool(p, edges):
-        return np.stack([p[(f >= a) & (f < b)].sum(0) for a, b in zip(edges[:-1], edges[1:])])
+        return np.stack([p[(f >= a) & (f < b)].sum(0) for a, b in pairwise(edges)])
 
     band, side_band = pool(power, BANDS), pool(side_power, BANDS)
     fine, log_band = np.log10(pool(power, FINE) + 1e-7), np.log10(band + 1e-7)
     bars, lead = bar_times(grid, duration)
     at = np.searchsorted(t, np.append(bars, duration))
-    spans = [slice(min(a, band.shape[1] - 1), max(b, a + 1)) for a, b in zip(at[:-1], at[1:])]
+    spans = [slice(min(a, band.shape[1] - 1), max(b, a + 1)) for a, b in pairwise(at)]
 
     def rhythm(q):  # 8 slots in the bar x 3 bands
         slots = np.array_split(np.arange(max(1, min(q.stop, band.shape[1]) - q.start)), 8)

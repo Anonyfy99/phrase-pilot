@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from dj_app.recommend import recommend
 from dj_app import marks, now_playing, sets
+from dj_app.recommend import recommend
 from dj_app.songs import group_copies, song_id, version_label
 
 

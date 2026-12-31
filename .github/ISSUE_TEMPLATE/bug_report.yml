@@ -1,0 +1,57 @@
+name: Something is wrong
+description: Report a bug
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please don't attach songs, your Serato library, play history or an API key, and check screenshots for anything private. For a security problem, use the [private form](https://github.com/Anonyfy99/phrase-pilot/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the exact message, if there was one.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can someone else see it?
+      description: Steps, one per line. It helps a lot if it also happens with the demo library (tools/demo_library.py).
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Phrase Pilot version
+      description: Phrase Pilot menu, then About.
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: macOS version and Mac model
+      placeholder: macOS 15.5, MacBook Air M2
+    validations:
+      required: true
+  - type: input
+    id: serato
+    attributes:
+      label: Serato DJ version, and whether it was open
+  - type: dropdown
+    id: changed
+    attributes:
+      label: Did it change or damage a song or a crate?
+      options:
+        - "No"
+        - "Yes (please stop using the app until this is answered, and keep the backups folder)"
+        - Not sure
+    validations:
+      required: true
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before sending
+      options:
+        - label: There are no songs, library files or API keys in this report.
+          required: true

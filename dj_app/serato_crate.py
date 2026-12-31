@@ -7,7 +7,6 @@ import os
 import re
 import struct
 import unicodedata
-from pathlib import Path
 
 from .serato_write import serato_running
 

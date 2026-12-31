@@ -21,7 +21,7 @@ CUES, OLD_CUES = "GEOB:Serato Markers2", "GEOB:Serato Markers_"
 
 
 def serato_running():
-    r = subprocess.run(["pgrep", "-f", r"/Serato DJ[^/]*\.app/Contents/MacOS/"], capture_output=True)
+    r = subprocess.run(["/usr/bin/pgrep", "-f", r"/Serato DJ[^/]*\.app/Contents/MacOS/"], capture_output=True)
     return r.returncode != 1  # 1 = nothing found; an error counts as running, to be safe
 
 
@@ -34,8 +34,8 @@ def read_cues(path):
 
 def _clone(src, dst):
     """Copy with dates and attributes; on APFS this shares disk space until one side changes."""
-    if subprocess.run(["cp", "-cp", str(src), str(dst)], capture_output=True).returncode:
-        subprocess.run(["cp", "-p", str(src), str(dst)], check=True, capture_output=True)
+    if subprocess.run(["/bin/cp", "-cp", str(src), str(dst)], capture_output=True).returncode:
+        subprocess.run(["/bin/cp", "-p", str(src), str(dst)], check=True, capture_output=True)
 
 
 def _sha(data):
@@ -116,7 +116,7 @@ def add_cues(path, cues):
         raise ValueError("The song already has hot cues at those points.")
     if len(new) > len(free):
         raise ValueError(f"Only {len(free)} of the 8 hot cue pads are free. Pick fewer cues.")
-    added = sorted(zip(free, new), key=lambda c: c[1][1])
+    added = sorted(zip(free, new, strict=False), key=lambda c: c[1][1])
 
     def change(info):
         info.cues = sorted([*info.cues, *(TrackCuesV2.CueEntry(
