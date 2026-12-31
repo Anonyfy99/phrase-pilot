@@ -351,7 +351,7 @@ def export_set(set_id):
 def draft_set():
     from dj_app import ai, plan
     ask, lib = json.load(sys.stdin), library()
-    return plan.draft(ask["prompt"], int(ask["seconds"]), ask["items"], lib["tracks"], lib["crates"], ai.load())
+    return plan.draft(ask["prompt"], int(ask["seconds"]), ask["items"], lib["tracks"], lib["crates"], ai.load(), ask.get("sections") or [])
 
 
 def ai_state():

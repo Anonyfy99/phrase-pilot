@@ -22,12 +22,12 @@ export const tally = (songs: Song[]) => {
 };
 
 /** The energy wanted at every place in the set, or null when only transitions matter. */
-function wanted(songs: Song[], shape: Shape): number[] | null {
+function wanted(songs: Song[], shape: Shape, last: boolean): number[] | null {
   const known = songs.map((s) => s?.energy).filter((e) => !!e) as number[];
   if (shape === "smooth" || !known.length) return null;
   const n = songs.length;
-  if (shape === "build") {  // the same songs' energies, lowest first, with a short come-down at the end
-    const up = [...known].sort((a, b) => a - b), down = Math.floor(n * 0.08), peak = n - down;
+  if (shape === "build") {  // the same songs' energies, lowest first, with a short come-down where the set ends
+    const up = [...known].sort((a, b) => a - b), down = last ? Math.floor(n * 0.08) : 0, peak = n - down;
     return songs.map((_, i) => (i < peak ? up[Math.min(up.length - 1, Math.floor(i / peak * up.length))] : up[Math.floor(up.length * (0.9 - 0.4 * (i - peak + 1) / down))]));
   }
   const reach = Math.max(1, Math.round(n / 24));  // the curve without its song-to-song jitter
@@ -37,56 +37,67 @@ function wanted(songs: Song[], shape: Shape): number[] | null {
   });
 }
 
-/** A smoother running order, as positions in the old one. The first song stays first unless the set should build.
- *  The same set always gives the same answer, and never a rougher one than it had. */
-export function reorder(songs: Song[], shape: Shape): number[] {
+/** What Reorder has to respect: the section each place belongs to, and the places whose song must stay. */
+export type Limits = { group?: string[]; fixed?: boolean[] };
+
+/** A smoother running order, as positions in the old one. No song leaves its section and fixed songs keep their place.
+ *  The first song stays first unless the set should build. The same set always gives the same answer, and never a
+ *  rougher one than it had. */
+export function reorder(songs: Song[], shape: Shape, limits: Limits = {}): number[] {
   const n = songs.length, start = songs.map((_, i) => i);
   if (n < 3) return start;
-  const cost = new Float32Array(n * n), place = new Float32Array(n * n), goal = wanted(songs, shape);
+  const group = limits.group ?? songs.map(() => ""), names = [...new Set(group)];
+  const stays = start.map((i) => !!limits.fixed?.[i] || (i === 0 && shape !== "build"));
+  const slots = names.map((g) => start.filter((i) => group[i] === g && !stays[i]));  // the places each section can shuffle
+  const open = slots.flatMap((s, g) => s.map((_, i) => [g, i] as const));
+  if (slots.every((s) => s.length < 2)) return start;
+  const goal: (number | null)[] = start.map(() => null);
+  names.forEach((g, k) => {
+    const at = start.filter((i) => group[i] === g);
+    wanted(at.map((i) => songs[i]), shape, k === names.length - 1)?.forEach((v, i) => { goal[at[i]] = v; });
+  });
+  const cost = new Float32Array(n * n), place = new Float32Array(n * n);
   for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
     cost[a * n + b] = a === b ? 0 : rough(songs[a], songs[b]);
-    if (goal) place[a * n + b] = songs[a]?.energy ? Math.abs(songs[a]!.energy! - goal[b]) * 0.7 : 0;
+    if (goal[b] !== null) place[a * n + b] = songs[a]?.energy ? Math.abs(songs[a]!.energy! - goal[b]!) * 0.7 : 0;
   }
-  const fixed = shape === "build" ? 0 : 1;
   const total = (o: ArrayLike<number>) => {
     let sum = 0;
     for (let i = 0; i < n; i++) sum += place[o[i] * n + i] + (i ? cost[o[i - 1] * n + o[i]] : 0);
     return sum;
   };
-  /** Always the best next song from here. */
-  const greedy = (first: number) => {
-    const left = new Set(start), out = [first];
-    left.delete(first);
-    while (left.size) {
-      const at = out.length, from = out[at - 1];
+  /** Always the best next song from here, out of the ones allowed in that place. */
+  const greedy = () => {
+    const left = new Map(names.map((g, k) => [g, new Set(slots[k])])), out: number[] = [];
+    for (let at = 0; at < n; at++) {
+      if (stays[at]) { out.push(at); continue; }
+      const mine = left.get(group[at])!;
       let best = -1, low = Infinity;
-      for (const s of left) { const c = cost[from * n + s] + place[s * n + at]; if (c < low) { low = c; best = s; } }
-      out.push(best); left.delete(best);
+      for (const s of mine) { const c = (at ? cost[out[at - 1] * n + s] : 0) + place[s * n + at]; if (c < low) { low = c; best = s; } }
+      out.push(best); mine.delete(best);
     }
     return out;
   };
   let seed = 7;
   const random = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x80000000; };
-  const calm = start.reduce((a, b) => (place[b * n] < place[a * n] ? b : a), 0);
-  const first = fixed ? 0 : calm;
   let best = [...start], bestCost = total(start);
-  const opening = greedy(first);
+  const opening = greedy();
   let now = Int32Array.from(total(opening) < bestCost ? opening : start), nowCost = total(now);
   if (nowCost < bestCost) { best = [...now]; bestCost = nowCost; }
   const next = new Int32Array(n), rounds = Math.min(1_200_000, Math.floor(200_000_000 / n));
   for (let r = 0; r < rounds; r++) {  // try small changes, accepting some worse ones early on so it doesn't get stuck
     const heat = 0.6 * (1 - r / rounds) ** 2 + 0.001;
-    let i = fixed + Math.floor(random() * (n - fixed)), j = fixed + Math.floor(random() * (n - fixed));
-    if (i > j) [i, j] = [j, i];
+    const [g, one] = open[Math.floor(random() * open.length)], s = slots[g], two = Math.floor(random() * s.length);
+    const i = Math.min(one, two), j = Math.max(one, two);
     if (i === j) continue;
     next.set(now);
     const kind = random();
-    if (kind < 0.4) for (let k = 0; k <= j - i; k++) next[i + k] = now[j - k];  // turn a stretch around
-    else if (kind < 0.7) { const s = now[i]; next.copyWithin(i, i + 1, j + 1); next[j] = s; }  // move a song later
-    else if (kind < 0.9) { const s = now[j]; next.copyWithin(i + 1, i, j); next[i] = s; }  // or earlier
-    else { next[i] = now[j]; next[j] = now[i]; }
+    if (kind < 0.4) for (let k = 0; k <= j - i; k++) next[s[i + k]] = now[s[j - k]];  // turn a stretch around
+    else if (kind < 0.7) { for (let k = i; k < j; k++) next[s[k]] = now[s[k + 1]]; next[s[j]] = now[s[i]]; }  // move a song later
+    else if (kind < 0.9) { for (let k = i; k < j; k++) next[s[k + 1]] = now[s[k]]; next[s[i]] = now[s[j]]; }  // or earlier
+    else { next[s[i]] = now[s[j]]; next[s[j]] = now[s[i]]; }
     let change = 0;
-    for (let k = i; k <= Math.min(j + 1, n - 1); k++) {
+    for (let k = s[i]; k <= Math.min(s[j] + 1, n - 1); k++) {
       if (k) change += cost[next[k - 1] * n + next[k]] - cost[now[k - 1] * n + now[k]];
       change += place[next[k] * n + k] - place[now[k] * n + k];
     }

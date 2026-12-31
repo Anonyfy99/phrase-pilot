@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { bpmText, clock, compare, genreOf, percent } from "./mix";
-import { tempoFit, type Filters } from "./filter";
+import { tempoFit, yearOf, type Filters } from "./filter";
 import { dragged, Energy, freeKey, Icon, openMenu, usePersist } from "./ui";
 import type { Track } from "./types";
 
@@ -36,7 +36,7 @@ const closeness = (a: Track | null, b: Track) => {
 export function sortTracks(rows: Track[], { by, dir }: Sort, compareTo: Track | null): Track[] {
   const value = (t: Track): string | number | null => by === "title" ? t.title.trim() : by === "artist" ? t.artist.trim() || null : by === "album" ? t.album || null
     : by === "genre" ? genreOf(t) || null : by === "bpm" ? t.bpm || null : by === "key" ? (t.key ? keyRank(t.key) : null)
-    : by === "time" ? t.seconds : by === "year" ? t.year || null : by === "mix" ? closeness(compareTo, t) : t[by];
+    : by === "time" ? t.seconds : by === "year" ? yearOf(t) : by === "mix" ? closeness(compareTo, t) : t[by];
   return rows.map((t) => [value(t), t] as const).sort(([a, x], [b, y]) =>
     (a === null ? 1 : 0) - (b === null ? 1 : 0) ||
     (a === null || b === null ? 0 : dir * (typeof a === "string" ? byText(a, b as string) : a - (b as number))) || byText(x.title, y.title)).map(([, t]) => t);
@@ -149,7 +149,7 @@ export default function TrackTable({ rows, selected, marks, onSelect, onMarks, o
       case "cues": return t.cues || <span className="none">–</span>;
       case "genre": return genreOf(t);
       case "album": return t.album;
-      case "year": return t.year.slice(0, 4);
+      case "year": return yearOf(t) ?? "";
       case "added": return t.added ? new Date(t.added * 1000).toLocaleDateString([], { year: "2-digit", month: "short", day: "numeric" }) : "";
       case "mix": {
         if (!compareTo) return null;

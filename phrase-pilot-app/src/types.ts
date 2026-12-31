@@ -20,9 +20,11 @@ export type Deck = {
 };
 export type LiveState = { running: boolean; decks: Deck[] };
 /** Title and artist are kept too, so a set still reads well if a song leaves the library. */
-export type SetItem = { path: string; title: string; artist: string; note: string };
+/** `section` is the id of the section it plays in; `lock` keeps it where it is when the order is changed for you. */
+export type SetItem = { path: string; title: string; artist: string; note: string; section?: string; lock?: boolean };
+export type SetSection = { id: string; name: string };
 /** `seconds` is how long you usually play each song. */
-export type DjSet = { id: string; name: string; created: number; seconds: number; items: SetItem[] };
+export type DjSet = { id: string; name: string; created: number; seconds: number; items: SetItem[]; sections?: SetSection[] };
 export type AiModel = { id: string; name: string; price: [number, number] | null };
 /** The AI service connected for planning sets, and the ones to choose from. */
 export type AiState = {

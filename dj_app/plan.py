@@ -2,6 +2,7 @@
 
 It sees one line of text per song (never the audio) and answers with song numbers, which are checked here.
 """
+import copy
 import json
 from contextlib import contextmanager
 
@@ -50,6 +51,41 @@ SCHEMA = {
             "type": "object", "additionalProperties": False, "required": ["id", "note"],
             "properties": {"id": {"type": "integer"}, "note": {"type": "string"}}}},
         "summary": {"type": "string"}}}
+
+
+def with_sections():
+    """SCHEMA, with the number of its section on every song."""
+    schema = copy.deepcopy(SCHEMA)
+    song = schema["properties"]["songs"]["items"]
+    song["properties"]["section"] = {"type": "integer"}
+    song["required"].append("section")
+    return schema
+
+
+def current_set(items, sections, number_of):
+    """The set as the AI reads it: song numbers in order, under section headings if it has any."""
+    def line(i):
+        n = number_of(i)
+        return n and f"{n}" + (" (locked)" if i.get("lock") else "") + (f" (DJ's note: {_clean(i['note'])})" if i["note"] else "")
+    out = []
+    for n, part in enumerate([{"id": None}, *sections]):
+        inside = [x for x in map(line, (i for i in items if i.get("section") == part["id"])) if x]
+        if n:
+            out.append(f"Section {n}: {_clean(part['name'])}" + ("" if inside else " (empty)"))
+        out += inside
+    return "\n".join(out)
+
+
+def keep_locked(out, items, sections):
+    """`out` in section order, with every locked song from `items` back in its section and place."""
+    done = []
+    for part in [None, *(s["id"] for s in sections)]:
+        mine = [i for i in out if i.get("section") == part]
+        for at, old in enumerate(i for i in items if i.get("section") == part):
+            if old.get("lock"):
+                mine.insert(at, old)
+        done += mine
+    return done
 
 
 def client(key):
@@ -113,14 +149,14 @@ def catalogue(rows, crates, current):
     return songs, "\n".join(lines)
 
 
-def _ask_claude(link, system, library, message):
+def _ask_claude(link, system, library, message, schema=SCHEMA):
     """(answer, dollars, None) from Claude. Streamed, so a long answer can't time out."""
     with plain_errors(), client(link["key"]).beta.messages.stream(
         model=MODEL, max_tokens=64000,
         system=[{"type": "text", "text": system},
                 {"type": "text", "text": library, "cache_control": {"type": "ephemeral"}}],
         messages=[{"role": "user", "content": message}],
-        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": SCHEMA}},
+        output_config={"effort": "medium", "format": {"type": "json_schema", "schema": schema}},
         betas=["server-side-fallback-2026-07-01"], fallbacks="default",
     ) as stream:
         reply = stream.get_final_message()
@@ -134,9 +170,10 @@ def _ask_claude(link, system, library, message):
     return json.loads([b.text for b in reply.content if b.type == "text"][-1]), cost, None
 
 
-def draft(prompt, seconds, items, rows, crates, link):
+def draft(prompt, seconds, items, rows, crates, link, sections=()):
     """{"name", "items", "summary", "cost", "tokens", "dropped"} for what you asked, starting from `items` if any.
 
+    Songs stay in the section the AI gives them, and locked songs keep their section and place whatever it answers.
     `link` is the connected service from ai.load(). `cost` and `tokens` are None when the service doesn't say."""
     from . import ai
     prompt = prompt.strip()[:4000]
@@ -151,28 +188,45 @@ def draft(prompt, seconds, items, rows, crates, link):
     song_of = {t["path"]: t["song"] for t in rows}
     mine = {number[song_of[i["path"]]]: i for i in items if i["path"] in song_of}
     message = f"Each song usually plays for about {seconds} seconds.\n\n"
-    if mine:
-        message += "Current set, in order:\n" + "\n".join(
-            f"{n}" + (f" (DJ's note: {_clean(i['note'])})" if i["note"] else "") for n, i in mine.items()) + "\n\n"
+    if mine or sections:
+        message += "Current set, in order:\n" + current_set(items, sections, lambda i: number.get(song_of.get(i["path"]))) + "\n\n"
+    if sections:
+        message += ("The set is split into the numbered sections above. Fit the songs to what each section's name says, and "
+                    "give every song the number of its section. Keep songs in their section unless the request says otherwise.\n\n")
+    if any(i.get("lock") for i in items):
+        message += "Songs marked locked stay exactly where they are. Plan around them.\n\n"
     message += "Request: " + prompt
+    schema = with_sections() if sections else SCHEMA
     if link["provider"] == "anthropic":
-        answer, cost, tokens = _ask_claude(link, SYSTEM, text, message)
+        answer, cost, tokens = _ask_claude(link, SYSTEM, text, message, schema)
     else:
-        answer, cost, tokens = ai.chat(link, SYSTEM + "\n\n" + text, message, SCHEMA)
+        answer, cost, tokens = ai.chat(link, SYSTEM + "\n\n" + text, message, schema)
 
-    out, used, dropped = [], set(), 0
+    locked = {i["path"] for i in items if i.get("lock")}
+    base_of = {t["path"]: t["base"] for t in rows}
+    ids = [s["id"] for s in sections]
+    out, used, dropped = [], {base_of[p] for p in locked if p in base_of}, 0
     for s in answer["songs"] if isinstance(answer.get("songs"), list) else []:
         n = s.get("id") if isinstance(s, dict) else s  # some models leave out the notes
         n = int(n) if isinstance(n, str) and n.isdecimal() else n
         t = songs[n - 1] if type(n) is int and 1 <= n <= len(songs) else None
+        if t and t["path"] in locked:  # goes back in its own place below
+            continue
         if t is None or t["base"] in used:  # not a real song, or a second version of one
             dropped += 1
             continue
         used.add(t["base"])
         old = mine.get(n)
-        out.append({"path": t["path"], "title": t["title"], "artist": t["artist"],
-                    "note": (old and old["note"]) or _clean(s.get("note") if isinstance(s, dict) else "")[:200]})
+        item = {"path": t["path"], "title": t["title"], "artist": t["artist"],
+                "note": (old and old["note"]) or _clean(s.get("note") if isinstance(s, dict) else "")[:200]}
+        k = s.get("section") if isinstance(s, dict) else None
+        k = int(k) if isinstance(k, str) and k.isdecimal() else k
+        part = ids[k - 1] if type(k) is int and 1 <= k <= len(ids) else (old or (out[-1] if out else {})).get("section")
+        if part in ids:
+            item["section"] = part
+        out.append(item)
     if not out:
         raise ValueError(f"{link['name']} didn’t find songs for that. Try describing it differently.")
+    out = keep_locked(out, items, sections)
     return {"name": _clean(answer.get("name"))[:80], "items": out, "summary": str(answer.get("summary") or "").strip()[:1000],
             "cost": None if cost is None else round(cost, 3), "tokens": tokens, "dropped": dropped}

@@ -35,6 +35,13 @@ class Sets(Temp):
         sets.delete(s["id"])
         self.assertEqual(sets.load()["sets"], [])
         self.assertEqual(len(list((sets.FOLDER / "deleted").iterdir())), 1)
+        parts = {**s, "sections": [{"id": "s1", "name": "Warm-up"}, {"id": "s2", "name": "Peak"}],
+                 "items": [{**s["items"][0], "path": "/2", "section": "s2", "lock": True}, {**s["items"][0], "path": "/1", "section": "s1"},
+                           {**s["items"][0], "path": "/0", "section": "gone"}]}
+        sets.save(parts)
+        got = sets.load()["sets"][0]
+        self.assertEqual([(i["path"], i.get("section"), i.get("lock")) for i in got["items"]], [("/0", None, None), ("/1", "s1", None), ("/2", "s2", True)])
+        self.assertEqual(got["sections"], parts["sections"])
         for bad in ("../../x", "", "a/b-123456"):
             with self.assertRaises(ValueError):
                 sets.save({**s, "id": bad})

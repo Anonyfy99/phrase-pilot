@@ -19,7 +19,7 @@ const PATHS = {
   folder: "M2 4h4l1.5 2H14v7H2z", smart: "M2.5 3h11L9.5 8v5l-3-1.5V8z", set: "M2.5 4h11M2.5 8h11M2.5 12h6",
   live: "M8 6.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3ZM4.6 4.6a4.8 4.8 0 0 0 0 6.8M11.4 4.6a4.8 4.8 0 0 1 0 6.8",
   library: "M3 3v10M6 3v10M9 3v10M11.5 3.3l2 9.5", pin: "M8 9.5V14M5 9.5h6L9.8 7V3H6.2v4z", more: "M3.5 8h.01M8 8h.01M12.5 8h.01",
-  reload: "M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3", left: "M2.5 3h11v10h-11zM6 3v10", right: "M2.5 3h11v10h-11zM10 3v10",
+  lock: "M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5", reload: "M13 8a5 5 0 1 1-1.5-3.6M13 2v3h-3", left: "M2.5 3h11v10h-11zM6 3v10", right: "M2.5 3h11v10h-11zM10 3v10",
   compare: "M5 3v10M11 3v10M2 6l3-3 3 3M8 10l3 3 3-3", columns: "M2.5 3h11v10h-11zM6.2 3v10M9.8 3v10", flag: "M4 14V2.5M4 3h8l-2 2.7L12 8.5H4",
 };
 export function Icon({ name }: { name: keyof typeof PATHS | "play" | "pause" }) {
@@ -73,6 +73,24 @@ export function MenuHost() {
             <i>{m.checked && <Icon name="check" />}</i><span>{m.label}</span>{m.keys && <kbd>{m.keys}</kbd>}
           </button>
         ))}
+      </div>
+    </div>
+  );
+}
+
+/** A window over the app. Escape or a click outside closes it. */
+export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    window.addEventListener("keydown", press, true);
+    return () => window.removeEventListener("keydown", press, true);
+  }, [onClose]);
+  return (
+    <div className="shade dim" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label={title}>
+        <h2>{title}</h2>
+        {children}
+        <div className="actions"><button className="action" autoFocus onClick={onClose}>Done</button></div>
       </div>
     </div>
   );

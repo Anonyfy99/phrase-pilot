@@ -51,7 +51,7 @@ function Waiting({ since, name }: { since: number; name: string }) {
 const priced = (m: AiModel) => (m.price ? `$${m.price[0]} in, $${m.price[1]} out per million tokens` : "");
 
 /** Choose a service, paste its key and, except for Claude, pick a model from the ones that key can use. */
-function Connect({ ai, onAi, onClose }: { ai: AiState; onAi: (to: AiState["connected"]) => void; onClose: () => void }) {
+export function Connect({ ai, onAi, onClose }: { ai: AiState; onAi: (to: AiState["connected"]) => void; onClose: () => void }) {
   const [provider, setProvider] = useState(ai.connected?.provider ?? "anthropic");
   const [key, setKey] = useState("");
   const [base, setBase] = useState("");

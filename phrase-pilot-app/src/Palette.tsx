@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { bpmText } from "./mix";
-import { fold } from "./filter";
+import { fold, nearMatches } from "./filter";
 import { Icon } from "./ui";
 import type { Track } from "./types";
 
@@ -13,16 +13,18 @@ export default function Palette({ commands, tracks, onSong, onClose }: {
   const [text, setText] = useState("");
   const [at, setAt] = useState(0);
   const box = useRef<HTMLDivElement>(null);
+  const texts = useMemo(() => new Map(tracks.map((t) => [t.path, fold(`${t.title} ${t.artist}`)])), [tracks]);
   const found = useMemo(() => {
     const words = fold(text).split(/\s+/).filter(Boolean);
     const good = commands.filter((c) => words.every((w) => fold(c.label).includes(w)));
-    const songs = words.length ? tracks.filter((t) => { const s = fold(`${t.title} ${t.artist}`); return words.every((w) => s.includes(w)); }).slice(0, 8) : [];
+    const near = good.length ? null : nearMatches(text, texts);  // a typo
+    const songs = words.length ? tracks.filter((t) => (near ? near.has(t.path) : words.every((w) => texts.get(t.path)!.includes(w)))).slice(0, 8) : [];
     return [
       ...good.filter((c) => c.group === "Actions").slice(0, words.length ? 5 : 99).map((c) => ({ ...c, side: undefined as string | undefined })),
       ...good.filter((c) => c.group === "Go to").slice(0, words.length ? 6 : 99).map((c) => ({ ...c, side: undefined as string | undefined })),
-      ...songs.map((t) => ({ group: "Songs", label: `${t.title}${t.artist ? `  ·  ${t.artist}` : ""}`, side: `${bpmText(t.bpm)}  ${t.key ?? "–"}`, keys: undefined, run: () => onSong(t.path) })),
+      ...songs.map((t) => ({ group: near ? "Songs close to that" : "Songs", label: `${t.title}${t.artist ? `  ·  ${t.artist}` : ""}`, side: `${bpmText(t.bpm)}  ${t.key ?? "–"}`, keys: undefined, run: () => onSong(t.path) })),
     ];
-  }, [text, commands, tracks, onSong]);
+  }, [text, commands, tracks, texts, onSong]);
   const run = (i: number) => { const f = found[i]; if (f) { onClose(); f.run(); } };
   const go = (i: number) => {
     const n = (i + found.length) % (found.length || 1);
