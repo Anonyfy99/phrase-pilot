@@ -21,7 +21,7 @@ def _squash(text):
 
 
 def song_id(title, artist):
-    """(base, label). `base` is shared by every version of one song; `label` is "clean", "dirty" or ""."""
+    """The same text for every version of one song."""
     title, artist = _fold(title), _fold(artist)
     first = re.split(r"\s*(?:/|,|;| and | x | feat\b| ft\b)\s*", artist)[0]
     if " - " in title:  # "Artist - Title" file names
@@ -32,8 +32,26 @@ def song_id(title, artist):
     core = _FEAT.sub("", re.sub(r"[(\[][^)\]]*[)\]]?", " ", title))
     extra = [_FEAT.sub("", p) for p in parts]
     extra = sorted(_squash(p) for p in extra if _DIFFERENT.search(p) and not _PLAIN.search(p))
-    label = next((w for w in ("clean", "dirty") if re.search(rf"\b{w}\b", title)), "")
-    return "|".join([_squash(core) or _squash(title), _squash(first), *extra]), label
+    return "|".join([_squash(core) or _squash(title), _squash(first), *extra])
+
+
+def version_label(*names):
+    """"clean", "dirty" or "" for unknown, from a title and a file name.
+
+    Only a word in brackets, or last after a dash, says which version it is: "Dirty Wine" and "So Clean" are just titles.
+    If the names disagree it counts as dirty, so nothing is called clean by mistake.
+    """
+    found = set()
+    for name in names:
+        name = re.sub(r"\.mp3$", "", _fold(name))
+        parts = [_FEAT.sub("", p) for p in re.findall(r"[(\[]([^)\]]*)", name)]
+        parts += re.findall(r"(?:-|[)\]])\s*((?:clean|dirty|explicit)\b\W*(?:\d.*)?)$", name)
+        for p in parts:
+            if re.search(r"\b(dirty|explicit)\b", p):
+                found.add("dirty")
+            elif re.search(r"\bclean\b(?! bandit)", p) and not re.search(r"\b(not|non) clean\b", p):
+                found.add("clean")
+    return "dirty" if "dirty" in found else "clean" if found else ""
 
 
 def group_copies(tracks):
@@ -43,8 +61,8 @@ def group_copies(tracks):
     """
     tempos = defaultdict(list)
     for t in tracks:
-        t["base"], label = song_id(t["title"], t["artist"])
-        key = f"{t['base']}#{label}"
+        t["base"], t["label"] = song_id(t["title"], t["artist"]), version_label(t["title"], t.get("name", ""))
+        key = f"{t['base']}#{t['label']}"
         if t["bpm"] > 0:
             for i, bpm in enumerate(tempos[key]):
                 if min(abs(t["bpm"] * m / bpm - 1) for m in (1, 2, 0.5)) <= 0.03:

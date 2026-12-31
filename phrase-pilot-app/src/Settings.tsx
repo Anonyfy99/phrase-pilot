@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Connect } from "./PlanSet";
 import { DENSITIES } from "./TrackTable";
 import { playTime, PLAY_TIMES } from "./sets";
+import { ENOUGH } from "./rating";
 import { Dialog } from "./ui";
 import type { AiState } from "./types";
 
@@ -10,9 +11,10 @@ export type Theme = "dark" | "light" | "system";
 const THEMES: [Theme, string][] = [["dark", "Dark"], ["light", "Light"], ["system", "Follow macOS"]];
 const Row = ({ label, children }: { label: string; children: ReactNode }) => <div className="setting"><span>{label}</span><div>{children}</div></div>;
 
-export default function Settings({ onClose, theme, onTheme, height, onHeight, allCopies, onAllCopies, seconds, onSeconds, ai, onAi }: {
+export default function Settings({ onClose, theme, onTheme, height, onHeight, allCopies, onAllCopies, seconds, onSeconds, clean, onClean, rated, onRate, ai, onAi }: {
   onClose: () => void; theme: Theme; onTheme: (t: Theme) => void; height: number; onHeight: (h: number) => void;
   allCopies: boolean; onAllCopies: (on: boolean) => void; seconds: number; onSeconds: (s: number) => void;
+  clean: boolean; onClean: (on: boolean) => void; rated: number; onRate: () => void;
   ai: AiState; onAi: (to: AiState["connected"]) => void;
 }) {
   const [connecting, setConnecting] = useState(false);
@@ -24,7 +26,10 @@ export default function Settings({ onClose, theme, onTheme, height, onHeight, al
         {DENSITIES.map(([label, h]) => <option key={h} value={h}>{label} rows</option>)}</select>
         <label><input type="checkbox" checked={allCopies} onChange={(e) => onAllCopies(e.target.checked)} />Show every copy of a song</label></Row>
       <Row label="New sets"><label>Each song plays for <select aria-label="Usual play time in new sets" value={seconds} onChange={(e) => onSeconds(Number(e.target.value))}>
-        {PLAY_TIMES.map((s) => <option key={s} value={s}>{playTime(s)}</option>)}</select></label></Row>
+        {PLAY_TIMES.map((s) => <option key={s} value={s}>{playTime(s)}</option>)}</select></label>
+        <label><input type="checkbox" checked={clean} onChange={(e) => onClean(e.target.checked)} />Clean songs only</label></Row>
+      <Row label="Energy"><p>{rated ? `You’ve rated ${rated} of ${ENOUGH} songs. ` : "Estimated from the sound, and often too low for sparse songs. "}Rating {ENOUGH} by ear shows how far off the estimate is.</p>
+        <button onClick={onRate}>Rate songs</button></Row>
       <Row label="AI service">{connecting ? <Connect ai={ai} onClose={() => setConnecting(false)} onAi={(to) => { setConnecting(false); onAi(to); }} />
         : <p>{ai.connected ? `${ai.connected.name}, using ${ai.connected.model}. ` : "None. Planning sets with AI needs your own API key. "}
           <button className="link" disabled={!ai.providers.length} onClick={() => setConnecting(true)}>{ai.connected ? "Change" : "Connect a key"}</button></p>}</Row>

@@ -1,8 +1,13 @@
-"""Suggestions and duplicate matching, on made-up songs."""
+"""Suggestions, duplicate matching, play history and your own marks, on made-up songs."""
+import sqlite3
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from dj_app.recommend import recommend
-from dj_app.songs import group_copies, song_id
+from dj_app import marks, now_playing, sets
+from dj_app.songs import group_copies, song_id, version_label
 
 
 def track(name, bpm=100.0, camelot=(8, "A"), artist="X", folder="m"):
@@ -11,7 +16,7 @@ def track(name, bpm=100.0, camelot=(8, "A"), artist="X", folder="m"):
 
 class Copies(unittest.TestCase):
     def same(self, a, b):
-        return song_id(*a)[0] == song_id(*b)[0]
+        return song_id(*a) == song_id(*b)
 
     def test_same_song(self):
         self.assertTrue(self.same(("Marigold (feat. Tunde)", "Kite Prince/Tunde"), ("Marigold", "Kite prince")))
@@ -27,6 +32,15 @@ class Copies(unittest.TestCase):
                           track("Halo", 50.0, folder="o")])
         self.assertEqual(len({t["song"] for t in a}), 4)  # the half-time tag is the same recording as the plain one
         self.assertEqual(a[2]["song"], a[4]["song"])
+
+
+    def test_version_labels(self):
+        for names, want in ((("Halo (Clean)",), "clean"), (("Halo (Clean) - 8A - 100",), "clean"), (("Halo", "x---halo--clean-.mp3"), "clean"),
+                            (("Marigold (Night) DJ Intro - Dirty",), "dirty"), (("Beamer DJ Intro - Dirty 3A 97",), "dirty"),
+                            (("Halo [Explicit]",), "dirty"), (("Halo (Clean)", "Halo (Dirty).mp3"), "dirty"), (("Kite (Intro) Dirty)",), "dirty"),
+                            (("Dirty Wine (feat. Ty)",), ""), (("So Fresh, So Clean",), ""), (("Artist - Clean Up",), ""),
+                            (("Rather Be (feat. Clean Bandit)",), ""), (("Halo (Clean Bandit Remix)",), ""), (("Halo (Not Clean)",), "")):
+            self.assertEqual(version_label(*names), want, names)
 
 
 class Ranking(unittest.TestCase):
@@ -59,6 +73,52 @@ class Ranking(unittest.TestCase):
         self.assertEqual(set(self.run_it(energy=energy, mode="lift")), {"Clash"})
         self.assertEqual(set(self.run_it(energy=energy, mode="cool")), {"Half"})
         self.assertIn("Energy 5 to 8", self.run_it(energy=energy)["Clash"]["reasons"])
+
+    def test_songs_you_play_often_get_a_small_lift(self):
+        base = {t["title"]: t["base"] for t in self.t}
+        clash = [m["track"]["title"] for m in recommend(self.t[0], self.t, {}, plays={base["Clash"]: 8})]
+        self.assertLess(clash.index("Clash"), clash.index("Crate"))  # otherwise equal
+        self.assertLess(clash.index("Clash"), clash.index("Far"))
+        far = [m["track"]["title"] for m in recommend(self.t[0], self.t, {}, plays={base["Far"]: 500})]
+        self.assertLess(far.index("Clash"), far.index("Far"))  # never beats a tempo that doesn't fit
+
+
+class History(unittest.TestCase):
+    def test_counts_sessions_and_what_came_next(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = Path(d) / "h.sqlite"
+            con = sqlite3.connect(db)
+            con.execute("create table history_session (id integer)")
+            con.execute("create table history_entry (id integer primary key, session_id, portable_id, start_time, end_time, played)")
+            for row in ((1, "a.mp3", 0, 100, 1), (1, "b.mp3", 90, 200, 1), (1, "a.mp3", 190, 300, 1), (2, "a.mp3", 1000, 1100, 1),
+                        (2, "skip.mp3", 1090, 1100, 1), (2, "b.mp3", 1100, 0, 1), (2, "c.mp3", 1200, 1300, 0), (3, "c.mp3", 5000, 5100, 1)):
+                con.execute("insert into history_entry (session_id, portable_id, start_time, end_time, played) values (?,?,?,?,?)", row)
+            con.commit(); con.close()
+            plays, after = now_playing.history(db)
+            self.assertEqual({p: len(s) for p, s in plays.items()}, {"/a.mp3": 2, "/b.mp3": 2, "/c.mp3": 1})  # skipped and unplayed don't count
+            self.assertEqual(len(after["/a.mp3"]["/b.mp3"]), 2)
+            self.assertNotIn("/c.mp3", after["/b.mp3"])  # a new session starts fresh
+            self.assertEqual(now_playing.history(Path(d) / "none.sqlite")[0], {})
+            (Path(d) / "bad.sqlite").write_text("not a database, but long enough to look at")
+            self.assertEqual(now_playing.history(Path(d) / "bad.sqlite")[0], {})
+
+
+class Marks(unittest.TestCase):
+    def test_saved_changed_removed_and_damaged(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(sets, "FOLDER", Path(d)):
+            self.assertEqual(marks.load(), {})
+            marks.save(["/a"], energy=8); marks.save(["/a"], label="clean"); marks.save(["/b"], label="dirty")
+            self.assertEqual(marks.load(), {"/a": {"energy": 8, "label": "clean"}, "/b": {"label": "dirty"}})
+            marks.save(["/a"], energy=None); marks.save(["/b"], label=None)
+            self.assertEqual(marks.load(), {"/a": {"label": "clean"}})
+            for bad in ({"energy": 11}, {"energy": "8"}, {"label": "maybe"}, {"title": "x"}):
+                with self.assertRaises(ValueError):
+                    marks.save(["/a"], **bad)
+            self.assertEqual(sets.load(), {"sets": [], "unreadable": []})  # not mistaken for a set
+            (Path(d) / "mine/songs.json").write_text('{"/a": ')
+            marks.save(["/c"], energy=3)
+            self.assertEqual(marks.load(), {"/c": {"energy": 3}})
+            self.assertEqual(len(list(Path(d).glob("mine/songs-damaged-*.json"))), 1)
 
 
 if __name__ == "__main__":

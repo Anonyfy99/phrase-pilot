@@ -11,7 +11,7 @@ PRICE = {"input": 4, "write": 5, "read": 0.2, "output": 20}  # dollars per milli
 
 SYSTEM = """You plan DJ sets for a working DJ, using only songs from the DJ's own library, listed below.
 
-Each line is: number|title|artist|BPM|key|energy|length|genre|crates. An empty field is unknown.
+Each line is: number|title|artist|BPM|key|energy|length|genre|year|plays|crates. An empty field is unknown.
 - Keys are Camelot codes. The same key, one number up or down with the same letter, or the same number with the other \
 letter all mix well.
 - Tempo: a change of up to 3% is easy to blend and up to 6% is a quick cut. More than that is a hard switch. Half and \
@@ -19,6 +19,8 @@ double time count as the same tempo, so 70 into 140 works.
 - Energy runs from 1 (calmest tenth of this library) to 10. It is a rough estimate \
 of how dense the recording sounds and is often far too low for sparse songs that fill floors. Where you know how a song \
 goes down with a crowd, trust that instead.
+- Plays is in how many past sessions the DJ played the song. A song with 3 or more is one the DJ relies on, so it is a \
+safe choice for important moments. It says nothing about how the crowd reacted.
 - Crates are the DJ's own groupings, given as letters explained above the list. Songs sharing a crate usually belong \
 together, and crate names often say what they are for.
 - Genre tags are often missing. Use what you know about the artists and songs.
@@ -121,13 +123,15 @@ def _clean(text):
     return " ".join(str(text or "").replace("|", "/").split())
 
 
-def catalogue(rows, crates, current):
-    """(songs, text): one copy of each song, in an order that stays the same so Anthropic can reuse the list."""
+def catalogue(rows, crates, current, clean=False):
+    """(songs, text): one copy of each song, in an order that stays the same so Anthropic can reuse the list.
+
+    `clean` leaves out every song that isn't known to be clean, except the ones already in the set."""
     keep, songs = set(current), {}
     for t in rows:  # best copy first
         if t["path"] in keep:
             songs[t["song"]] = t
-        elif t["status"] != "missing":
+        elif t["status"] == "ok" and (not clean or t.get("label") == "clean"):  # not iCloud-only: it won't play
             songs.setdefault(t["song"], t)
     songs = sorted(songs.values(), key=lambda t: (t["song"], t["path"]))
     code, inside, song_of = {}, {}, {t["path"]: t["song"] for t in rows}
@@ -145,7 +149,8 @@ def catalogue(rows, crates, current):
         length = f"{int(t['seconds'] // 60)}:{int(t['seconds'] % 60):02d}" if t["seconds"] else ""
         lines.append("|".join(str(v) for v in (
             i, _clean(t["title"]), _clean(t["artist"]), round(t["bpm"]) or "", t["key"] or "", t["energy"] or "",
-            length, genre, " ".join(sorted(inside.get(t["song"], ()))))).rstrip("|"))
+            length, genre, (t.get("year") or "")[:4], t.get("plays") or "",
+            " ".join(sorted(inside.get(t["song"], ()))))).rstrip("|"))
     return songs, "\n".join(lines)
 
 
@@ -170,7 +175,7 @@ def _ask_claude(link, system, library, message, schema=SCHEMA):
     return json.loads([b.text for b in reply.content if b.type == "text"][-1]), cost, None
 
 
-def draft(prompt, seconds, items, rows, crates, link, sections=()):
+def draft(prompt, seconds, items, rows, crates, link, sections=(), clean=False):
     """{"name", "items", "summary", "cost", "tokens", "dropped"} for what you asked, starting from `items` if any.
 
     Songs stay in the section the AI gives them, and locked songs keep their section and place whatever it answers.
@@ -181,9 +186,10 @@ def draft(prompt, seconds, items, rows, crates, link, sections=()):
         raise ValueError("Say what kind of set you want first.")
     if not link:
         raise ValueError("Connect an API key first.")
-    songs, text = catalogue(rows, crates, [i["path"] for i in items])
+    songs, text = catalogue(rows, crates, [i["path"] for i in items], clean)
     if not songs:
-        raise ValueError("There are no songs in your library to choose from.")
+        raise ValueError("No song in your library is marked clean, so there is nothing to choose from." if clean
+                         else "There are no songs in your library to choose from.")
     number = {t["song"]: i for i, t in enumerate(songs, 1)}
     song_of = {t["path"]: t["song"] for t in rows}
     mine = {number[song_of[i["path"]]]: i for i in items if i["path"] in song_of}
@@ -195,6 +201,8 @@ def draft(prompt, seconds, items, rows, crates, link, sections=()):
                     "give every song the number of its section. Keep songs in their section unless the request says otherwise.\n\n")
     if any(i.get("lock") for i in items):
         message += "Songs marked locked stay exactly where they are. Plan around them.\n\n"
+    if clean:
+        message += "This is a clean-only set. The list holds only songs known to be clean, plus the ones already in the set.\n\n"
     message += "Request: " + prompt
     schema = with_sections() if sections else SCHEMA
     if link["provider"] == "anthropic":

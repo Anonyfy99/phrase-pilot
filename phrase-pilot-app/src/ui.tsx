@@ -123,9 +123,13 @@ export function Slow() {
 }
 
 /** Energy as a number and a bar. A dash means it hasn't been measured. */
-export const Energy = ({ value }: { value: number | null }) => value
-  ? <span className={`energy ${level(value)}`} title={`Energy about ${value} of 10. An estimate of how dense it sounds, often too low for sparse songs`}><b>{value}</b><i><u style={{ width: `${value * 10}%` }} /></i></span>
+export const Energy = ({ value, rated }: { value: number | null; rated?: boolean }) => value
+  ? <span className={`energy ${level(value)}`} title={rated ? `Energy ${value} of 10, your own rating` : `Energy about ${value} of 10. An estimate of how dense it sounds, often too low for sparse songs`}><b>{value}</b><i><u style={{ width: `${value * 10}%` }} /></i></span>
   : <span className="none" title="Energy hasn’t been measured">–</span>;
+
+/** Which version this is, when that is known. */
+export const Version = ({ label }: { label: string }) => label
+  ? <small className={`version ${label}`} title={label === "clean" ? "Clean version, from its name or your mark" : "Explicit version, from its name or your mark"}>{label === "clean" ? "Clean" : "Explicit"}</small> : null;
 
 /** Where the energy starts and ends on a scale of 10, so a jump from 4 to 8 looks different from 4 to 5. */
 export function EnergyShift({ from, to }: { from: number | null; to: number | null }) {

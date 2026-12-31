@@ -2,6 +2,7 @@
 
 Reads a COPY of Serato's database, so the live library is never touched.
 """
+import math
 import os
 import shutil
 import tempfile
@@ -70,6 +71,7 @@ def load_tracks(db_path=DEFAULT_DB):
 
 MODES = {"any": None, "hold": (-1, 1), "lift": (1, 9), "cool": (-9, -1)}  # allowed energy change
 CRATE_WEIGHT, KEY_WEIGHT = 1.5, 0.15  # tempo counts 1; see evaluate_suggestions.py
+PLAY_WEIGHT = 0.4  # for a song played in 8 or more sessions, less for fewer
 
 
 def tempo_gap(a, b):
@@ -102,8 +104,9 @@ def places(tracks, crates):
     return where, size
 
 
-def recommend(seed, tracks, crates, energy=None, mode="any", played=(), top=25):
-    """Rank what could follow `seed`: tempo first, then shared crates and folders, with key as a small bonus.
+def recommend(seed, tracks, crates, energy=None, mode="any", played=(), top=25, plays=None):
+    """Rank what could follow `seed`: tempo first, then shared crates and folders, with key and how often you play a song as small
+    bonuses. `plays` is {song base: sessions}.
 
     Songs in `played` (bases) are left out. `tracks` need group_copies(); the first copy of each song is used.
     Returns [{"track", "score", "difficulty", "reasons", "crates"}], all of them when `top` is None.
@@ -111,6 +114,7 @@ def recommend(seed, tracks, crates, energy=None, mode="any", played=(), top=25):
     energy, allowed = energy or {}, MODES[mode]
     where, size = places(tracks, crates)
     home, level = where.get(seed["base"], set()), energy.get(seed["path"])
+    plays = plays or {}
     skip, best = {seed["base"], *played}, {}
     for t in tracks:
         if t["base"] in skip:
@@ -123,7 +127,8 @@ def recommend(seed, tracks, crates, energy=None, mode="any", played=(), top=25):
         shared = sorted(home & where[t["base"]], key=lambda s: (size[s], s))
         together = min(1.0, (10 * sum(1 / (size[s] + 5) for s in shared)) ** 0.5)
         key = key_score(seed["camelot"], t["camelot"])
-        score = tempo_score(gap) + CRATE_WEIGHT * together + KEY_WEIGHT * key
+        score = tempo_score(gap) + CRATE_WEIGHT * together + KEY_WEIGHT * key \
+            + PLAY_WEIGHT * min(1.0, math.log1p(plays.get(t["base"], 0)) / math.log1p(8))
         if t["base"] not in best or score > best[t["base"]][0]:
             best[t["base"]] = (score, t, gap, mult, shared, key, change)
     out = []

@@ -3,9 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import CueReview from "./CueReview";
 import PlanSet from "./PlanSet";
 import { reorder, tally, type Shape } from "./order";
-import { arrange, dropSection, duration, groups, moveSection, nudge, OUTLINES, place, PLAY_TIMES, playTime, playTimes, startSection } from "./sets";
+import { arrange, dropSection, duration, groups, moveSection, nudge, OUTLINES, place, PLAY_TIMES, playTime, playTimes, startSection, swapClean } from "./sets";
 import { bpmText, compare, percent } from "./mix";
-import { Energy, EnergyShift, Icon, level, openMenu, type MenuItem } from "./ui";
+import { Energy, EnergyShift, Icon, level, openMenu, Version, type MenuItem } from "./ui";
 import type { Player } from "./player";
 import type { AiState, Analysis, DjSet, Draft, SetItem, SetSection, Track } from "./types";
 
@@ -13,9 +13,9 @@ import type { AiState, Analysis, DjSet, Draft, SetItem, SetSection, Track } from
 const clock = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}`;
 
 /** One set: its running order, how each song leads to the next, and export to Serato. */
-export default function SetView({ set, byPath, selected, onSelect, onChange, onUndo, onDuplicate, onDelete, crates, onFill, target, onTarget, flush, draft, onAsk, ai, onAi, onMenu, player, theme, onAnalyses, onReload, onReviewing }: {
+export default function SetView({ set, byPath, selected, onSelect, onChange, onUndo, versions, onDuplicate, onDelete, crates, onFill, target, onTarget, flush, draft, onAsk, ai, onAi, onMenu, player, theme, onAnalyses, onReload, onReviewing }: {
   set: DjSet; byPath: Map<string, Track>; selected: string | null; onSelect: (path: string) => void;
-  onChange: (patch: Partial<DjSet>) => void; onUndo: (() => void) | null; onDuplicate: () => void; onDelete: () => void;
+  onChange: (patch: Partial<DjSet>) => void; onUndo: (() => void) | null; versions: Map<string, Track[]>; onDuplicate: () => void; onDelete: () => void;
   crates: string[]; onFill: (crate: string, section?: string) => void; target?: string; onTarget: (section: string) => void;
   flush: () => Promise<void>;
   draft?: Draft; onAsk: (prompt: string) => Promise<true | undefined>; ai: AiState; onAi: (to: AiState["connected"]) => void;
@@ -55,6 +55,13 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
   const hard = steps.filter((s) => s?.cut).length;
   const bare = tracks.filter((t) => t?.status === "ok" && !t.cues).length;
   const away = tracks.filter((t) => t?.status !== "ok").length;
+
+  const unsure = set.clean ? tracks.filter((t) => t?.label !== "clean").length : 0;
+  const setClean = (clean: boolean) => {
+    const next = clean ? swapClean(items, byPath, versions) : items, swapped = next.filter((i, n) => i !== items[n]).length;
+    change({ clean, items: next });
+    if (swapped) setMessage(`Swapped ${swapped} song${swapped > 1 ? "s" : ""} for the clean version in your library. Undo brings the old ones back.`);
+  };
 
   /** Runs on this Mac and costs nothing. `only`: the one section to change, "" for songs without a section. */
   const smooth = (shape: Shape, only?: string) => {
@@ -164,6 +171,8 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
           </select> of each</label>
           {hard > 0 && <span className="warn">{hard} cut{hard > 1 && "s"} over 6% tempo change</span>}
           {away > 0 && <span className="error">{away} not on this Mac</span>}
+          <label title="Adds the clean version when you have one, lets AI pick only songs known to be clean, and points out the rest"><input type="checkbox" checked={!!set.clean} onChange={(e) => setClean(e.target.checked)} />Clean only</label>
+          {unsure > 0 && <span className="warn" title="Listen to them, then right-click and choose Mark as clean">{unsure} not known to be clean</span>}
           {items.length > 0 && <span className="set-tools">
             <button onClick={(e) => { const at = items.findIndex((i) => i.path === selected); openMenu(e, () => [
               { label: at < 0 ? "Start one at the selected song" : `Start one at “${items[at].title}”`, disabled: at < 0 || (sections.length > 0 && items[at - 1]?.section !== items[at].section), run: () => split(at) },
@@ -255,12 +264,12 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
                     <span className="when" title="Hours and minutes into the set">{clock(starts[i])}</span>
                     <span className="what">
                       <button className="song" onClick={() => onSelect(item.path)}>{playing && <Icon name="play" />}{item.title}</button>
-                      <small>{item.artist}{t?.status === "cloud" ? " · iCloud only" : t?.status === "missing" ? " · file missing" : !t ? " · not in your library" : ""}</small>
+                      <small>{set.clean && !t?.label ? <small className="version unsure" title="Nothing says whether this is clean. Listen, then right-click to mark it">Not checked</small> : <Version label={t?.label ?? ""} />}{item.artist}{t?.status === "cloud" ? " · iCloud only" : t?.status === "missing" ? " · file missing" : !t ? " · not in your library" : ""}</small>
                     </span>
                     <Note value={item.note} onSave={(note) => put(items.map((x, j) => (j === i ? { ...x, note } : x)))} />
                     <span className="n">{t ? bpmText(t.bpm) : "–"}</span>
                     <span className="n">{t?.key ?? "–"}</span>
-                    <Energy value={t?.energy ?? null} />
+                    <Energy value={t?.energy ?? null} rated={t?.rated} />
                     <button className={`icon-button x ${item.lock ? "locked" : ""}`} aria-pressed={!!item.lock} aria-label={`Lock ${item.title} in place`}
                       title={item.lock ? "Locked: Reorder and AI leave it here. Click to unlock (L)" : "Lock in place, so Reorder and AI leave it here (L)"}
                       onClick={(e) => { e.stopPropagation(); lock((x) => x.path === item.path, !item.lock); }}><Icon name="lock" /></button>

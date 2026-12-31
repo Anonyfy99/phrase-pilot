@@ -101,6 +101,11 @@ async fn live_matches() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
+async fn mark(ask: serde_json::Value) -> Result<serde_json::Value, String> {
+    bridge_with(vec!["mark".into()], ask.to_string()).await
+}
+
+#[tauri::command]
 async fn sets() -> Result<serde_json::Value, String> {
     bridge(vec!["sets".into()]).await
 }
@@ -225,7 +230,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             library, scan, detail, media, analyze, write_cues, undo_cues, cue_state, analyze_many, write_many, undo_many, now_playing, live_matches,
-            sets, save_set, delete_set, export_set,
+            sets, save_set, delete_set, export_set, mark,
             draft_set, ai, check_key, save_key, remove_key, backups, tidy_backups, menu_state
         ])
         .run(tauri::generate_context!())

@@ -9,6 +9,7 @@ from pathlib import Path
 
 import bridge
 from dj_app import recommend as rec
+from dj_app.now_playing import history
 
 DB = Path.home() / "Library/Application Support/Serato/Library/master.sqlite"
 
@@ -32,17 +33,22 @@ def transitions(by_path):
     return out
 
 
-def score(cases, tracks, crates_for):
+def score(cases, tracks, crates_for, plays):
     ranks = []
-    for _, start, seed, nxt, played in cases:
-        found = rec.recommend(seed, tracks, crates_for(start), played=played - {nxt["base"]}, top=25)
+    for session, start, seed, nxt, played in cases:
+        before = {b: n for b, s in plays.items() if (n := sum(x < session for x in s))}  # nothing from that set or later
+        found = rec.recommend(seed, tracks, crates_for(start), played=played - {nxt["base"]}, top=25, plays=before)
         ranks.append(next((i for i, m in enumerate(found) if m["track"]["base"] == nxt["base"]), 99))
     return [round(100 * sum(r < n for r in ranks) / len(ranks), 1) for n in (10, 25)]
 
 
 if __name__ == "__main__":
     tracks, crates = bridge.load_tracks(), bridge.load_crates()
-    cases = transitions({t["path"]: t for t in tracks})
+    by_path, plays = {t["path"]: t for t in tracks}, {}
+    for path, sessions in history()[0].items():
+        if path in by_path:
+            plays.setdefault(by_path[path]["base"], set()).update(sessions)
+    cases = transitions(by_path)
     sessions = sorted({c[0] for c in cases})
     cut = next(s for s in sessions if sum(c[0] <= s for c in cases) >= 0.65 * len(cases))
     early, late = [c for c in cases if c[0] <= cut], [c for c in cases if c[0] > cut]
@@ -51,9 +57,13 @@ if __name__ == "__main__":
     chosen = rec.CRATE_WEIGHT, rec.KEY_WEIGHT
     for w in ((0, 0.15), (0.5, 0.15), (1, 0.15), (1.5, 0), (1.5, 0.15), (1.5, 0.4), (2.5, 0.15), (4, 0.15)):
         rec.CRATE_WEIGHT, rec.KEY_WEIGHT = w
-        print("earlier, crate/key weight", w, score(early[::3], tracks, everything))
+        print("earlier, crate/key weight", w, score(early[::3], tracks, everything, plays))
     rec.CRATE_WEIGHT, rec.KEY_WEIGHT = chosen
-    print("LATER, in the app's setting", chosen, "top 10 / top 25 %:", score(late, tracks, everything))
+    for w in (0, 0.2, 0.4, 0.8):
+        rec.PLAY_WEIGHT = w
+        print("earlier, play weight", w, score(early[::3], tracks, everything, plays), "later", score(late, tracks, everything, plays))
+    rec.PLAY_WEIGHT = 0.4
+    print("LATER, in the app's setting", chosen, "top 10 / top 25 %:", score(late, tracks, everything, plays))
     born = {f.stem.replace("%%", " / "): os.stat(f).st_birthtime for f in (Path.home() / "Music/_Serato_/Subcrates").glob("*.crate")}
     old = lambda start: {n: p for n, p in crates.items() if born.get(n, 0) < start - 86400}
-    print("LATER, only crates made over a day before each set:", score(late, tracks, old))
+    print("LATER, only crates made over a day before each set:", score(late, tracks, old, plays))

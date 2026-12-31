@@ -1,17 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import Transitions, { type Desk } from "./Transitions";
 import Waveform, { loadMedia, type Mark, type Media } from "./Waveform";
+import { MixOuts } from "./MixOuts";
 import { CUE_COLORS, freePads, PADS, planCues, trust, type Edits } from "./cues";
 import { yearOf } from "./filter";
 import { bpmText, clock, genreOf } from "./mix";
-import { Energy, freeKey, Icon, Section } from "./ui";
+import { RATES } from "./rating";
+import { Energy, freeKey, Icon, openMenu, Section, Version } from "./ui";
 import type { Analysis, Info, Track } from "./types";
 
-export default function Inspector({ track, desk, copies, hideSet, hideNext, comparing, theme, onCompare, onMenu, onSelect, onAnalysis }: {
+export default function Inspector({ track, desk, copies, hideSet, hideNext, comparing, theme, onCompare, onMenu, onSelect, onAnalysis, onRate, places, onPlace }: {
   track: Track; desk: Desk; copies: Track[]; hideSet: boolean; hideNext: boolean; comparing: boolean; theme: string; onCompare: () => void;
-  onMenu: (e: MouseEvent, t: Track) => void; onSelect: (path: string) => void; onAnalysis: (path: string, a: Analysis) => void;
+  onMenu: (e: MouseEvent, t: Track) => void; onSelect: (path: string) => void; onAnalysis: (path: string, a: Analysis) => void; onRate: (energy: number | null) => void;
+  /** Where this song would fit best in the open set. */
+  places: { at: number; label: string; how: string }[]; onPlace: (at: number) => void;
 }) {
   const { player, setName, inSet } = desk;
   const [info, setInfo] = useState<Info | null>(null);
@@ -98,20 +102,24 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
   const out = cues.find((c) => c.name === "MIX OUT")?.ms;
   const bar = a?.bar_ms;
   const zone = useMemo<[number, number] | null>(() => (out === undefined || !bar ? null : [out / 1000, (out + 8 * bar) / 1000]), [out, bar]);
-  const facts = [track.album === track.title ? "" : track.album, yearOf(track), genreOf(track)].filter(Boolean).join(" · ");
+  const played = track.plays ? `played in ${track.plays} session${track.plays > 1 ? "s" : ""}` : "";
+  const facts = [played, track.album === track.title ? "" : track.album, yearOf(track), genreOf(track)].filter(Boolean).join(" · ");
   const already = inSet(track);
 
   return (
     <>
       <div className="overview" onContextMenu={(e) => onMenu(e, track)}>
         <div className="art">{media?.art ? <img src={media.art} alt="" /> : <Icon name="library" />}</div>
-        <div className="names"><h1 title={track.title}>{track.title}</h1><p>{track.artist || "Unknown artist"}</p>{facts && <small title={facts}>{facts}</small>}</div>
+        <div className="names"><h1 title={track.title}>{track.title}</h1><p>{track.artist || "Unknown artist"}<Version label={track.label} /></p>{facts && <small title={facts}>{facts}</small>}</div>
         <button className="icon-button" aria-label="Song actions" onClick={(e) => onMenu(e, track)}><Icon name="more" /></button>
       </div>
       <dl className="vitals">
         <div><dt>BPM</dt><dd>{bpmText(track.bpm)}</dd></div>
         <div><dt>Key</dt><dd>{track.key ?? "–"}</dd></div>
-        <div><dt title="Estimated from the sound">Energy est.</dt><dd><Energy value={track.energy} /></dd></div>
+        <div><dt title={track.rated ? "Your own rating" : "Estimated from the sound"}>{track.rated ? "Energy, yours" : "Energy est."}</dt><dd>
+          <button className="set-energy" title="Set it yourself" aria-label="Set the energy yourself" onClick={(e) => openMenu(e, () => [{ head: "Your rating" },
+            ...RATES.map(([label, v]) => ({ label, checked: track.rated && track.energy === v, run: () => onRate(v) })),
+            ...(track.rated ? ["-" as const, { label: "Go back to the estimate", run: () => onRate(null) }] : [])])}><Energy value={track.energy} rated={track.rated} /></button></dd></div>
         <div><dt>Time</dt><dd>{media ? clock(media.seconds) : track.seconds ? clock(track.seconds) : "–"}</dd></div>
       </dl>
       <div className="primary">
@@ -143,7 +151,7 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
         </div>}
         {cues.length > 0 && <div className="suggested">
           {cues.map((c) => (
-            <div className="cue" key={c.name}>
+            <Fragment key={c.name}><div className="cue">
               <input type="checkbox" aria-label={`Plan ${c.name}`} checked={c.on} disabled={c.taken || !canPlan} onChange={(e) => edit(c.name, { on: e.target.checked })} />
               <button className="name" disabled={!ok} onClick={() => play(c.ms)}><i style={{ background: CUE_COLORS[c.name] }} />{c.name}
                 <small>{c.taken ? "saved" : padOf(c.name) ? `pad ${padOf(c.name)}` : trust(c.name)}</small></button>
@@ -151,6 +159,7 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
               <time>{clock(c.ms / 1000)}</time>
               <button className="nudge" disabled={c.taken} aria-label={`Move ${c.name} forward one bar`} title="Forward one bar" onClick={() => nudge(c.name, c.ms, 1)}>+</button>
             </div>
+            {c.name === "MIX OUT" && !c.taken && <MixOuts outs={a?.outs} ms={c.ms} disabled={!ok} onPick={(ms) => { edit(c.name, { ms, on: true }); play(ms); }} />}</Fragment>
           ))}
         </div>}
         {ok && !confirming && <div className="actions">
@@ -174,6 +183,11 @@ export default function Inspector({ track, desk, copies, hideSet, hideNext, comp
         {info?.tag_error && <p className="error">{info.tag_error}</p>}
         {error && <p className="error">{error}</p>}
       </Section>
+
+      {places.length > 0 && <Section id="places" title={`Best places in ${setName}`}>
+        {places.map((p) => <div className="place" key={p.at}><span><b>{p.label}</b><small>{p.how}</small></span>
+          <button className="add" aria-label={`Add it ${p.label}`} title="Add it here" onClick={() => onPlace(p.at)}><Icon name="plus" /></button></div>)}
+      </Section>}
 
       {!hideNext && <Section id="next" title="Next song">
         {infoError ? <p className="error">{infoError}</p> : !info ? <p className="quiet">Ranking your library…</p>

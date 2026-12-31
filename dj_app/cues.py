@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-VERSION = 2  # raise when suggestions change, so saved ones from older versions are ignored
+VERSION = 3  # raise when suggestions change, so saved ones from older versions are ignored
 MODEL = Path(__file__).with_name("cue_model.json")
 BANDS = [30, 120, 250, 500, 1000, 2000, 4000, 8000, 16000]
 FINE = np.geomspace(60, 12000, 29)
@@ -132,7 +132,10 @@ def score(trees, rows):
 
 
 def analyze(path):
-    """Suggest cues: {"v", "bpm", "bar_ms", "cues": [(name, milliseconds), ...]} in track order."""
+    """Suggest cues: {"v", "bpm", "bar_ms", "cues": [(name, milliseconds), ...], "outs": [ms, ...]}, cues in track order.
+
+    `outs` are the three likeliest places to mix out, best first. The best one is right on 44% of songs not used in
+    training, and one of the three on 74%."""
     grid = read_grid(path)
     if grid is None:
         raise ValueError("Serato hasn’t saved a beatgrid for this track. Analyze it in Serato first.")
@@ -143,12 +146,13 @@ def analyze(path):
     intro = heard[0] if heard else ks[0]
     p = score(model["START"], rows)
     start = max((k for k in ks if k > intro), key=lambda k: p[list(ks).index(k)], default=None)
-    found = {"INTRO": intro}
+    found, outs = {"INTRO": intro}, []
     if start is not None:
         found["START"] = start
         p = score(model["MIX OUT"], rows)
-        out = max((k for k in ks if k >= start + 16), key=lambda k: p[list(ks).index(k)], default=None)
-        if out is not None:
+        outs = sorted((k for k in ks if k >= start + 16), key=lambda k: -p[list(ks).index(k)])[:3]
+        out = outs[0] if outs else None
+        if outs:
             found["MIX OUT"] = out
         change = {k: tot[k:k + 8].mean() - tot[k - 8:k].mean() for k in ks
                   if k >= start + 8 and k + 8 <= n and k != out}
@@ -156,8 +160,10 @@ def analyze(path):
             best = max(change, key=lambda k: sign * change[k], default=None)
             if best is not None and sign * change[best] > 0.5:
                 found[name] = best
-    cues = [(name, int(round(max(fe["bars"][k], 0) * 1000))) for name, k in sorted(found.items(), key=lambda c: c[1])]
-    return {"v": VERSION, "bpm": round(float(grid[-1][1]), 2), "bar_ms": 240000 / float(grid[-1][1]), "cues": cues}
+    at = lambda k: int(round(max(fe["bars"][k], 0) * 1000))
+    cues = [(name, at(k)) for name, k in sorted(found.items(), key=lambda c: c[1])]
+    return {"v": VERSION, "bpm": round(float(grid[-1][1]), 2), "bar_ms": 240000 / float(grid[-1][1]), "cues": cues,
+            "outs": [at(k) for k in outs]}
 
 
 def write_cues_to_copy(src, dst, cues):

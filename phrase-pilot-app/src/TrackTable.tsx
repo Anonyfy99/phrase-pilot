@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { bpmText, clock, compare, genreOf, percent } from "./mix";
 import { tempoFit, yearOf, type Filters } from "./filter";
-import { dragged, Energy, freeKey, Icon, openMenu, usePersist } from "./ui";
+import { dragged, Energy, freeKey, Icon, openMenu, usePersist, Version } from "./ui";
 import type { Track } from "./types";
 
-export type ColumnId = "title" | "artist" | "bpm" | "key" | "energy" | "time" | "cues" | "genre" | "year" | "added" | "album" | "mix";
+export type ColumnId = "title" | "artist" | "bpm" | "key" | "energy" | "time" | "cues" | "plays" | "genre" | "year" | "added" | "album" | "mix";
 type Column = { id: ColumnId; label: string; width: number; min: number; right?: boolean; tip?: string };
 export const COLUMNS: Column[] = [
   { id: "title", label: "Title", width: 260, min: 150 },
@@ -15,6 +15,7 @@ export const COLUMNS: Column[] = [
   { id: "energy", label: "Energy est.", width: 88, min: 60, tip: "1 to 10. An estimate of how dense it sounds, often too low for sparse songs that fill floors" },
   { id: "time", label: "Time", width: 54, min: 46, right: true },
   { id: "cues", label: "Cues", width: 50, min: 44, right: true, tip: "Hot cues in the file" },
+  { id: "plays", label: "Plays", width: 52, min: 46, right: true, tip: "Sessions in Serato’s history you played it in, any version" },
   { id: "genre", label: "Genre", width: 100, min: 60 },
   { id: "album", label: "Album", width: 140, min: 70 },
   { id: "year", label: "Year", width: 50, min: 44, right: true },
@@ -135,6 +136,7 @@ export default function TrackTable({ rows, selected, marks, onSelect, onMarks, o
         const more = copies?.get(t.song)?.length ?? 0;
         return <>{t.path === playing && <Icon name="play" />}<span>{t.title}</span>
           {t.status !== "ok" && <small>{t.status === "cloud" ? "iCloud" : "Missing"}</small>}
+          <Version label={t.label} />
           {inSet(t) && <span className="inset" title="In the current set"><Icon name="check" /></span>}
           {more > 1 && <small title={`${more} copies in your library`}>×{more}</small>}</>;
       }
@@ -144,9 +146,10 @@ export default function TrackTable({ rows, selected, marks, onSelect, onMarks, o
         return <>{fit === 2 ? <small title="Tagged at half speed">½</small> : fit === 0.5 ? <small title="Tagged at double speed">2×</small> : null}{bpmText(t.bpm)}</>;
       }
       case "key": return t.key ?? "–";
-      case "energy": return <Energy value={t.energy} />;
+      case "energy": return <Energy value={t.energy} rated={t.rated} />;
       case "time": return t.seconds ? clock(t.seconds) : "–";
       case "cues": return t.cues || <span className="none">–</span>;
+      case "plays": return t.plays || <span className="none">–</span>;
       case "genre": return genreOf(t);
       case "album": return t.album;
       case "year": return yearOf(t) ?? "";

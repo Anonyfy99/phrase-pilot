@@ -44,7 +44,7 @@ def _clean(s):
         items.append(item)
     items.sort(key=lambda i: ids.index(i["section"]) if "section" in i else -1)  # keeps the order inside each section
     return {"id": s["id"], "name": str(s["name"])[:80], "created": int(s["created"]), "seconds": int(s["seconds"]),
-            "items": items, **({"sections": sections} if sections else {})}
+            "items": items, **({"sections": sections} if sections else {}), **({"clean": True} if s.get("clean") else {})}
 
 
 def save(s):
