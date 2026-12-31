@@ -1,6 +1,6 @@
 """Try the packed Python side on a made-up library: that everything it needs was packed, and that it can do its work.
 
-    python .github/workflows/smoke_test.py "path/to/Phrase Pilot.app"
+    python tools/smoke_test.py "path/to/Phrase Pilot.app"
 
 Uses no internet, no key and no real library. Needs Serato to be closed, because it adds cues to a made-up song.
 """
@@ -11,7 +11,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from tools.demo_library import make
 

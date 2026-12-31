@@ -70,7 +70,7 @@ parts = {}  # (name, version): {"licence", "source", "texts", "inside"}
 def fits(licence):
     """Whether a component under this licence, written the SPDX way, may be part of a GPL-3.0-or-later app."""
     known = re.sub(r"[\w.+-]+( WITH [\w.-]+)?", lambda m: m[0].lower() if m[0] in ("AND", "OR") else str(m[0] in FITS), licence)
-    return bool(re.fullmatch(r"(True|False|and|or|[() ])+", known)) and eval(known)
+    return bool(re.fullmatch(r"(True|False|and|or|[() ])+", known)) and eval(known)  # noqa: S307  (nothing but those words can get here)
 
 
 def add(name, version, licence, source, texts, inside):

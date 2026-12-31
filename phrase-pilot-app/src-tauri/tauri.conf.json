@@ -50,7 +50,7 @@
       "icons/icon.ico"
     ],
     "category": "Music",
-    "copyright": "MIT source code. See Help for licenses.",
+    "copyright": "This app is under the GNU GPL, version 3 or later, and its own source code under the MIT License. See Help, Licences.",
     "macOS": {
       "minimumSystemVersion": "14.0",
       "signingIdentity": "-"

@@ -35,7 +35,7 @@ export default function PlanSet({ draft, onAsk, ai, onAi, empty }: {
         : !on
           ? <p className="quiet">Uses your own API key from Claude, OpenAI, Gemini or another service. <button className="link" onClick={() => setConnecting(true)}>Connect a key</button></p>
           : since === null && (
-            <p className="quiet">{!draft?.message && !draft?.error && `Sends your song and crate names to ${on.name}, never the music.${on.provider === "anthropic" ? " Roughly 20 to 50 cents each time." : ""} `}
+            <p className="quiet">{!draft?.message && !draft?.error && `Sends your song list with its tags and play counts, your crate names and this set’s notes to ${on.name}, never the music.${on.provider === "anthropic" ? " Roughly 20 to 50 cents each time." : ""} `}
               Using {on.name === "Claude" ? "Claude" : `${on.model} from ${on.name}`}. <button className="link" onClick={() => setConnecting(true)}>Change</button></p>
           )}
     </div>

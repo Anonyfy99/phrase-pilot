@@ -1,0 +1,38 @@
+# Pushing a tag such as v0.2.0 builds that version and leaves it as a draft on the releases page.
+# Nobody else sees it until a person has tried the download and published the draft.
+name: Release
+on:
+  push: { tags: ["v*"] }
+permissions: { contents: read }
+
+jobs:
+  build:
+    name: Build a draft release
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions: { contents: write, id-token: write, attestations: write }
+    steps:
+      # no caches here: everything in a release is made from scratch
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with: { python-version: "3.12.10" }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "24", package-manager-cache: false }
+      - run: rustup toolchain install 1.101.0 --profile minimal --component rust-docs && rustup default 1.101.0
+      - name: The tag and every file agree on the version
+        run: python tools/version.py "$GITHUB_REF_NAME"
+      - run: pip install -r requirements-dev.txt
+      - run: npm ci && npm test
+        working-directory: phrase-pilot-app
+      - run: python -m unittest
+      - run: PYTHON=python tools/build_release.sh
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: ${{ !github.event.repository.private }}
+        with: { subject-path: "dist/release/Phrase-Pilot-*" }
+      - name: Leave it as a draft
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          python tools/version.py --notes > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/release/* --draft --prerelease --verify-tag \
+            --title "Phrase Pilot ${GITHUB_REF_NAME#v} (beta)" --notes-file notes.md

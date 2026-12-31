@@ -41,9 +41,9 @@ allow-dict-calls-with-keyword-arguments = true
 "tests/*" = [
     "RUF012",  # stand-in classes that share their state on purpose
 ]
-".github/*" = ["T20"]
 "tools/*" = [
     "T20",   # run by hand, so they print
+    "S607",  # and in a developer's own shell, which knows where cargo and curl are
     "S311",  # invented songs don't need unpredictable numbers
 ]
 
