@@ -1,0 +1,7 @@
+serato-tools==7.1.0
+mutagen
+numpy
+scipy
+soundfile
+# only for train_cues.py:
+scikit-learn
