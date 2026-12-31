@@ -70,18 +70,26 @@ def _load(path):
     return tags
 
 
-def _blank(name, body):
-    """A text tag with no text in it. Saving drops these, which loses nothing."""
-    text, wide = body[1:], body[0] in (1, 2)
-    if name == b"TXXX":  # its text comes after a label
-        ends = [i for i in range(0, len(text), 1 + wide) if not text[i:i + 1 + wide].strip(b"\0")]
-        text = text[ends[0]:] if ends else b""
-    return name[:1] == b"T" and not text.strip(b"\0\xff\xfe")
+LABELLED = {b"TXXX": 0, b"WXXX": 0, b"COMM": 3, b"USLT": 3}  # tags whose text comes after a label, and the language before it
+
+
+def _texts(name, body):
+    """The parts of a tag's text, or () if there is none. A label with nothing after it counts as none."""
+    raw, wide, parts, ended = body[1 + LABELLED.get(name, 0):], body[0] in (1, 2), [], False
+    while raw:
+        wide = wide and not (name == b"WXXX" and parts)  # only the label of a web address can be UTF-16
+        end = next((i for i in range(0, len(raw), 1 + wide) if not raw[i:i + 1 + wide].strip(b"\0")), len(raw))
+        part, ended, raw = raw[:end], end < len(raw), raw[end + 1 + wide:]
+        code = "utf-16" if part[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-16-le" if body[0] == 1 else "utf-16-be"
+        parts.append(part.decode(code if wide else "utf-8" if body[0] == 3 else "latin-1", "replace"))
+    if name in LABELLED and (len(parts) > 1 or ended) and not any(parts[1:]):
+        return ()
+    return tuple(p for p in parts if p)
 
 
 def _frames(path):
-    """How many of each kind of tag the file holds, blank and cue tags aside. mutagen silently skips tags it can't read, and would
-    drop them on saving, so they are counted here straight from the file."""
+    """What the file's tags hold, read straight from it: how many there are of each kind and text. mutagen silently skips tags
+    it can't read, and would drop them on saving. Text tags with no text are left out: saving drops those, which loses nothing."""
     from mutagen.id3 import Frames
     from mutagen.id3._tags import ID3Header, determine_bpi
     from mutagen.id3._util import unsynch
@@ -89,15 +97,27 @@ def _frames(path):
         head = ID3Header(f)
         data = f.read(head.size - f.tell())
     if head.version[1] < 4 and head.f_unsynch:
-        data = unsynch.decode(data)
+        try:
+            data = unsynch.decode(data)
+        except ValueError:
+            pass  # marked as encoded, but isn't
     size_of = int if head.version[1] < 4 else determine_bpi(data, Frames)
     found = Counter()
     while len(data) > 10 and data[:4].strip(b"\0"):
-        name, size, _ = struct.unpack(">4sLH", data[:10])
+        name, size, flags = struct.unpack(">4sLH", data[:10])
         size = size_of(size)
         body, data = data[10:10 + size], data[10 + size:]
-        if body and not _blank(name, body) and not (name == b"GEOB" and (b"\0Serato Markers2\0" in body[:80] or b"\0Serato Markers_\0" in body[:80])):
-            found[name.decode("latin-1")] += 1
+        if name == b"GEOB" and b"\0Serato Markers_\0" in body[:80]:
+            continue  # dropped on purpose, see _old_cues_only
+        kind, text = name.decode("latin-1"), None
+        if name == b"GEOB" and b"\0Serato Markers2\0" in body[:80]:
+            kind = CUES
+        elif body and not flags & 0xFF and body[0] < 4 and (name[:1] == b"T" or name in LABELLED):  # not compressed or the like
+            text = _texts(name, body)
+            if name[:2] == b"TD":
+                text = tuple(t.replace(" ", "T") for t in text)  # two ways to write the same date and time
+        if body and text != ():
+            found[kind, text] += 1
     return found
 
 
@@ -158,7 +178,7 @@ def _edit(path, change, ready=lambda digest: None):
             tags.add(GEOB(encoding=0, mime="application/octet-stream", filename="", desc="Serato Markers2", data=raw))
         # Serato ignores the new cues if the old-style tag is still there and says otherwise
         tags.pop(OLD_CUES, None)
-        tags.save(str(tmp), v2_version=tags.version[1])
+        tags.save(str(tmp), v2_version=tags.version[1], v23_sep=None)
         end = path.read_bytes()[-128:]
         if end[:3] == b"TAG":  # an ID3v1 tag, which saving rewrites: put the old one back
             with tmp.open("r+b") as f:
@@ -288,6 +308,7 @@ def _write(path, cues, batch):
     if path in log and not _unchanged(log[path], song):
         raise ValueError("Phrase Pilot already added cues to this song. Undo those first.")
     _check_writable(song)
+    _sweep(song.parent)
     folder = BACKUPS / time.strftime("%Y-%m-%d")
     folder.mkdir(parents=True, exist_ok=True)
     backup = folder / f"{_sha(path.encode())[:10]}-{time.strftime('%H%M%S')}-{song.name[-100:]}"  # a long name must still fit
@@ -304,10 +325,22 @@ def _write(path, cues, batch):
     try:
         return add_cues(song, cues, ready)
     except Exception:
-        if _log() != log:
-            _save_log(log)
-        backup.unlink()
+        if _sha(song.read_bytes()) == original:  # else the swap was made after all, and its undo has to stay
+            if _log() != log:
+                _save_log(log)
+            backup.unlink()
         raise
+
+
+def _sweep(folder):
+    """Remove the unfinished copies of a Phrase Pilot that was killed. The songs themselves were never touched."""
+    for f in folder.glob(".phrasepilot-*.mp3"):
+        try:
+            os.kill(int(f.stem.rsplit("-", 1)[1]), 0)
+        except ProcessLookupError:
+            f.unlink(missing_ok=True)
+        except (ValueError, OSError):
+            pass  # not ours, or still at work
 
 
 def _unchanged(entry, song):
@@ -353,9 +386,7 @@ def _undo(path):
         raise ValueError("There is nothing to undo for this song.")
     entry, song = log[path], Path(path).resolve()
     _check_writable(song)
-    if _unchanged(entry, song):
-        pass  # nothing was added after all
-    elif _sha(song.read_bytes()) == entry["sha"] and _whole(entry, song):
+    if _sha(song.read_bytes()) == entry["sha"] and _whole(entry, song):
         tmp = song.with_name(f".phrasepilot-{os.getpid()}.mp3")
         try:
             _clone(entry["backup"], tmp)
@@ -372,7 +403,7 @@ def _undo(path):
             info.cues = [c for c in info.cues if (c.index, c.position, c.name) not in ours]
             return info
 
-        if ours & {(c["pad"] - 1, c["ms"], c["name"]) for c in read_cues(song)}:  # else the file was replaced: nothing to take out
+        if ours & {(c["pad"] - 1, c["ms"], c["name"]) for c in read_cues(song)}:  # else it was replaced, or never changed
             _edit(song, change)
     del log[path]
     _save_log(log)

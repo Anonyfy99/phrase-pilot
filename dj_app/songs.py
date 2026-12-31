@@ -33,7 +33,7 @@ def song_id(title, artist):
     parts = re.findall(r"[(\[]([^)\]]*)[)\]]", title)
     core = _FEAT.sub("", re.sub(r"[(\[][^)\]]*[)\]]?", " ", title))
     extra = [_FEAT.sub("", p) for p in parts]
-    extra = sorted(_squash(_PLAIN.sub("", p)) for p in extra
+    extra = sorted(_squash(re.sub(_PLAIN.pattern + r"(\s+(version|mix|edit)\b)?", "", p)) for p in extra
                    if _DIFFERENT.search(p) or (_MAYBE.search(p) and not _PLAIN.search(p)))
     return "|".join([_squash(core) or _squash(title), _squash(first), *extra])
 
