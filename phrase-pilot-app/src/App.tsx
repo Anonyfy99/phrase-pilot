@@ -13,7 +13,7 @@ import { topGenres, type Desk } from "./Transitions";
 import { findSong, insert, newSet } from "./sets";
 import { usePlayer } from "./player";
 import { Divider, freeKey, Icon, MenuHost, openMenu, usePersist, type MenuItem } from "./ui";
-import type { Analysis, DjSet, Draft, Library, LiveState, SetItem, Track } from "./types";
+import type { AiState, Analysis, DjSet, Draft, Library, LiveState, SetItem, Track } from "./types";
 import "./App.css";
 
 const KEYS = Array.from({ length: 12 }, (_, i) => [`${i + 1}A`, `${i + 1}B`]).flat();
@@ -54,7 +54,7 @@ export default function App() {
   const [setId, setSetId] = useState<string | null>(() => localStorage.getItem("activeSet"));
   const [setsError, setSetsError] = useState("");
   const [past, setPast] = useState<Record<string, DjSet[]>>({});
-  const [hasKey, setHasKey] = useState(false);
+  const [ai, setAi] = useState<AiState>({ connected: null, providers: [] });
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const saving = useRef<Promise<void>>(Promise.resolve());
   const [live, setLive] = useState<LiveState | null>(null);
@@ -125,7 +125,7 @@ export default function App() {
   latest.current = active;
   const allSets = useRef(sets);  // the same, for every set
   allSets.current = sets;
-  useEffect(() => { invoke<boolean>("has_key").then(setHasKey, () => {}); }, []);
+  useEffect(() => { invoke<AiState>("ai").then(setAi, () => {}); }, []);
   useEffect(() => {
     invoke<{ sets: DjSet[]; unreadable: string[] }>("sets").then((r) => {
       setSets(r.sets);
@@ -162,19 +162,21 @@ export default function App() {
     setSetId(made.id);
     return made;
   };
-  /** Asks Claude to plan or change a set. It carries on if you look at something else meanwhile; Undo takes it back. */
-  const askClaude = async (from: DjSet, prompt: string) => {
+  /** Asks the connected AI to plan or change a set. It carries on if you look at something else meanwhile; Undo takes it back. */
+  const askAi = async (from: DjSet, prompt: string) => {
     const report = (d: Partial<Draft>) => setDrafts((all) => ({ ...all, [from.id]: { since: null, message: "", error: "", ...d } }));
     report({ since: Date.now() });
     try {
-      const r = await invoke<{ name: string; items: SetItem[]; summary: string; cost: number; dropped: number }>(
+      const r = await invoke<{ name: string; items: SetItem[]; summary: string; cost: number | null; tokens: number | null; dropped: number }>(
         "draft_set", { ask: { prompt, seconds: from.seconds, items: from.items } });
       const now = allSets.current.find((s) => s.id === from.id);
       if (!now) return;  // deleted meanwhile
       const unnamed = /^New set( \d+)?$/.test(now.name) && r.name;
       changeSet(now, { items: r.items, ...(unnamed ? { name: r.name } : {}) });
-      const cost = r.cost < 0.01 ? "under 1 cent" : `about $${r.cost.toFixed(2)}`;
-      report({ message: `${r.summary} (Cost ${cost}.${now.items !== from.items ? " You changed the set while Claude was working: Undo brings your version back." : ""})` });
+      const used = r.cost !== null ? `Cost ${r.cost < 0.01 ? "under 1 cent" : `about $${r.cost.toFixed(2)}`}.` : r.tokens ? `Used ${r.tokens.toLocaleString()} tokens.` : "";
+      const more = [used, r.dropped ? `${r.dropped} suggestion${r.dropped > 1 ? "s" : ""} left out: not in your library, or repeated.` : "",
+        now.items !== from.items ? "You changed the set meanwhile: Undo brings your version back." : ""].filter(Boolean).join(" ");
+      report({ message: `${r.summary}${more && ` (${more})`}` });
       return true;
     } catch (e) { report({ error: String(e) }); }
   };
@@ -323,7 +325,7 @@ export default function App() {
           <SetView key={active.id} set={active} byPath={byPath} selected={selected} onSelect={setSelected} onMenu={songMenu} player={player}
             onChange={(patch) => changeSet(active, patch)} onDelete={() => deleteSet(active.id)}
             onUndo={past[active.id]?.length ? () => undoSet(active.id) : null} flush={() => saving.current}
-            draft={drafts[active.id]} onAsk={(prompt) => askClaude(active, prompt)} hasKey={hasKey} onKey={setHasKey} />
+            draft={drafts[active.id]} onAsk={(prompt) => askAi(active, prompt)} ai={ai} onAi={(connected) => setAi((a) => ({ ...a, connected }))} />
         ) : <>
           <div className="filters">
             <label className="find"><Icon name="search" /><input type="search" className="main-search" ref={search} placeholder={crate ? "Search this crate" : "Search songs, artists, crates"} aria-label="Search songs"

@@ -104,13 +104,18 @@ async fn draft_set(ask: serde_json::Value) -> Result<serde_json::Value, String> 
 }
 
 #[tauri::command]
-async fn has_key() -> Result<serde_json::Value, String> {
-    bridge(vec!["has-key".into()]).await
+async fn ai() -> Result<serde_json::Value, String> {
+    bridge(vec!["ai".into()]).await
 }
 
 #[tauri::command]
-async fn save_key(key: String) -> Result<serde_json::Value, String> {
-    bridge_with(vec!["save-key".into()], key).await
+async fn check_key(ask: serde_json::Value) -> Result<serde_json::Value, String> {
+    bridge_with(vec!["check-key".into()], ask.to_string()).await
+}
+
+#[tauri::command]
+async fn save_key(ask: serde_json::Value) -> Result<serde_json::Value, String> {
+    bridge_with(vec!["save-key".into()], ask.to_string()).await
 }
 
 #[tauri::command]
@@ -131,7 +136,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             library, scan, detail, media, analyze, write_cues, undo_cues, now_playing, live_matches,
             sets, save_set, delete_set, export_set,
-            draft_set, has_key, save_key, remove_key
+            draft_set, ai, check_key, save_key, remove_key
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

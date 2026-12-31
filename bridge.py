@@ -8,8 +8,9 @@
   bridge.py delete-set ID    move a set to sets/deleted
   bridge.py export-set ID    add a set to Serato as a new crate
   bridge.py draft-set        ask Claude for a set; reads {"prompt", "seconds", "items"} from stdin
-  bridge.py has-key          whether a Claude API key is saved
-  bridge.py save-key         check and save the Claude API key read from stdin
+  bridge.py ai               the connected AI service, and the ones there are to choose from
+  bridge.py check-key        try the API key read from stdin; lists its models
+  bridge.py save-key         check and save the API key read from stdin
   bridge.py remove-key       forget the key
   bridge.py scan             measure energy and count cues for new or changed songs
   bridge.py analyze PATH     cue suggestions for one track (saved in results/app_cues.json)
@@ -228,24 +229,29 @@ def export_set(set_id):
 
 
 def draft_set():
-    from dj_app import claude_key, claude_set
+    from dj_app import ai, plan
     ask, lib = json.load(sys.stdin), library()
-    return claude_set.draft(ask["prompt"], int(ask["seconds"]), ask["items"], lib["tracks"], lib["crates"], claude_key.load())
+    return plan.draft(ask["prompt"], int(ask["seconds"]), ask["items"], lib["tracks"], lib["crates"], ai.load())
 
 
-def has_key():
-    from dj_app import claude_key
-    return bool(claude_key.load())
+def ai_state():
+    from dj_app import ai
+    return {"connected": ai.connected(), "providers": ai.providers()}
+
+
+def check_key():
+    from dj_app import ai
+    return ai.check(**json.load(sys.stdin))
 
 
 def save_key():
-    from dj_app import claude_key
-    claude_key.save(sys.stdin.read())
+    from dj_app import ai
+    return ai.save(**json.load(sys.stdin))
 
 
 def remove_key():
-    from dj_app import claude_key
-    claude_key.remove()
+    from dj_app import ai
+    ai.remove()
 
 
 def copy_cues(path):
@@ -264,7 +270,7 @@ def main():
         out = {"library": library, "scan": scan, "detail": detail, "media": media, "analyze": analyze_track, "now": now, "live": live,
                "write": write_cues, "undo": undo_cues, "sets": sets,
                "save-set": save_set, "delete-set": delete_set, "export-set": export_set,
-               "draft-set": draft_set, "has-key": has_key, "save-key": save_key, "remove-key": remove_key, "copy": copy_cues}[cmd](*args)
+               "draft-set": draft_set, "ai": ai_state, "check-key": check_key, "save-key": save_key, "remove-key": remove_key, "copy": copy_cues}[cmd](*args)
     except Exception as e:
         sys.exit(str(e) or type(e).__name__)
     json.dump(out, sys.stdout)

@@ -1,22 +1,23 @@
 import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import AskClaude from "./AskClaude";
+import PlanSet from "./PlanSet";
+import { reorder, tally, type Shape } from "./order";
 import { duration, move, playTimes } from "./sets";
 import { bpmText, compare, percent } from "./mix";
 import { Energy, EnergyShift, Icon, level, openMenu } from "./ui";
 import type { Player } from "./player";
-import type { DjSet, Draft, SetItem, Track } from "./types";
+import type { AiState, DjSet, Draft, SetItem, Track } from "./types";
 
 const PLAY_TIMES = [45, 60, 75, 90, 120, 150, 180, 240];
 /** Hours and minutes. */
 const clock = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}`;
 
 /** One set: its running order, how each song leads to the next, and export to Serato. */
-export default function SetView({ set, byPath, selected, onSelect, onChange, onUndo, onDelete, flush, draft, onAsk, hasKey, onKey, onMenu, player }: {
+export default function SetView({ set, byPath, selected, onSelect, onChange, onUndo, onDelete, flush, draft, onAsk, ai, onAi, onMenu, player }: {
   set: DjSet; byPath: Map<string, Track>; selected: string | null; onSelect: (path: string) => void;
   onChange: (patch: Partial<DjSet>) => void; onUndo: (() => void) | null; onDelete: () => void;
   flush: () => Promise<void>;
-  draft?: Draft; onAsk: (prompt: string) => Promise<true | undefined>; hasKey: boolean; onKey: (has: boolean) => void;
+  draft?: Draft; onAsk: (prompt: string) => Promise<true | undefined>; ai: AiState; onAi: (to: AiState["connected"]) => void;
   onMenu: (e: MouseEvent, t: Track) => void; player: Player;
 }) {
   const [asking, setAsking] = useState<"export" | "delete" | null>(null);
@@ -34,6 +35,18 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
   const steps = tracks.map((t, i) => (i && t && tracks[i - 1] ? compare(tracks[i - 1]!, t) : null));
   const hard = steps.filter((s) => s?.cut).length;
   const away = tracks.filter((t) => t?.status !== "ok").length;
+
+  /** Runs on this Mac and costs nothing. */
+  const smooth = (shape: Shape) => {
+    const order = reorder(tracks, shape);
+    setError("");
+    if (order.every((from, to) => from === to)) { setMessage("This order is already as smooth as Phrase Pilot can make it."); return; }
+    const was = tally(tracks), now = tally(order.map((i) => tracks[i]));
+    put(order.map((i) => items[i]));
+    setMessage(`Reordered. Tempo cuts ${was.cuts} → ${now.cuts}, key clashes ${was.clashes} → ${now.clashes}.` +
+      (items.some((i) => i.note) ? " Notes moved with their songs, so check any about the song before." : "") + " Undo brings the old order back.");
+    box.current?.scrollTo({ top: 0 });
+  };
 
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
@@ -90,6 +103,12 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
               if (!name) e.currentTarget.value = set.name; else if (name !== set.name) onChange({ name });
             }} />
           <button disabled={!onUndo} title="⌘Z" onClick={() => { setMessage(""); onUndo?.(); }}>Undo</button>
+          <button disabled={items.length < 3 || !!draft?.since} title={items.length < 3 ? "Needs at least 3 songs" : "Find a smoother running order. Runs on this Mac, no key needed."}
+            onClick={(e) => openMenu(e, () => [
+              { head: "Smoother transitions" },
+              { label: "Keep the energy curve", run: () => smooth("shape") },
+              { label: "Build to a peak (can change song 1)", run: () => smooth("build") },
+              { label: "Best tempo and key flow only", run: () => smooth("smooth") }])}>Reorder</button>
           <button className="action" disabled={busy || !items.length} onClick={() => setAsking("export")}>{busy ? "Exporting…" : "Export to Serato"}</button>
           <button className="icon-button" aria-label="More set actions" onClick={(e) => openMenu(e, () => [
             { label: "Delete set…", danger: true, run: () => setAsking("delete") }])}><Icon name="more" /></button>
@@ -103,7 +122,7 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
           {hard > 0 && <span className="warn">{hard} cut{hard > 1 && "s"} over 6% tempo change</span>}
           {away > 0 && <span className="error">{away} not on this Mac</span>}
         </p>
-        <AskClaude draft={draft} onAsk={onAsk} hasKey={hasKey} onKey={onKey} empty={!items.length} />
+        <PlanSet draft={draft} onAsk={onAsk} ai={ai} onAi={onAi} empty={!items.length} />
         {asking === "export" && (
           <div className="note">
             This adds a new crate called “{set.name}” to Serato, in this order. Your other crates stay as they are. Serato has to be closed.
@@ -130,7 +149,7 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
       </div>
 
       <div className="list set-list" ref={box} tabIndex={0} aria-label={`Songs in ${set.name}`}>
-        {!items.length && <div className="empty"><p>This set is empty.</p><p>Describe it to Claude above, drag songs onto it in the sidebar, or select a song in the library and press Enter.</p></div>}
+        {!items.length && <div className="empty"><p>This set is empty.</p><p>Describe it above, drag songs onto it in the sidebar, or select a song in the library and press Enter.</p></div>}
         {items.map((item, i) => {
           const t = tracks[i], step = steps[i], playing = player.playing && player.path === item.path;
           const line = drag && drag.to !== drag.from && (drag.to > drag.from ? i === drag.to + 1 : i === drag.to);
