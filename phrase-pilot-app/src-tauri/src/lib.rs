@@ -31,8 +31,13 @@ async fn library() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn detail(path: String) -> Result<serde_json::Value, String> {
-    bridge(vec!["detail".into(), path]).await
+async fn scan() -> Result<serde_json::Value, String> {
+    bridge(vec!["scan".into()]).await
+}
+
+#[tauri::command]
+async fn detail(path: String, mode: String) -> Result<serde_json::Value, String> {
+    bridge(vec!["detail".into(), path, mode]).await
 }
 
 #[tauri::command]
@@ -52,8 +57,8 @@ async fn now_playing() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn live_matches() -> Result<serde_json::Value, String> {
-    bridge(vec!["live".into()]).await
+async fn live_matches(mode: String) -> Result<serde_json::Value, String> {
+    bridge(vec!["live".into(), mode]).await
 }
 
 #[tauri::command]
@@ -66,7 +71,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            library, detail, analyze, write_cues, undo_cues, now_playing, live_matches
+            library, scan, detail, analyze, write_cues, undo_cues, now_playing, live_matches
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

@@ -1,10 +1,11 @@
 """JSON bridge between the desktop app and the Python code.
 
   bridge.py library          all tracks, crates and saved cue suggestions
-  bridge.py detail PATH      next-track suggestions and existing hot cues for one track
+  bridge.py detail PATH MODE next-track suggestions and existing hot cues; MODE is any, hold, lift or cool
+  bridge.py scan             measure energy and count cues for new or changed songs
   bridge.py analyze PATH     cue suggestions for one track (saved in results/app_cues.json)
   bridge.py now              what Serato is playing
-  bridge.py live             next-track suggestions for what Serato is playing
+  bridge.py live MODE        next-track suggestions for what Serato is playing
   bridge.py write PATH CUES  add cues, a JSON list of [name, ms], to the song (backed up first)
   bridge.py undo PATH        take those cues out again
   bridge.py copy PATH        write the suggested cues into a COPY in test_copies/ (never the real file)
@@ -48,8 +49,14 @@ def read_json(path):
 
 
 def load_tracks():
-    from dj_app import recommend
-    return recommend.load_tracks()
+    """Every track, with the best copy of each song first: on this Mac, then with hot cues, then as listed."""
+    from dj_app import energy, recommend
+    from dj_app.songs import group_copies
+    tracks, scanned = group_copies(recommend.load_tracks()), energy.load()
+    for t in tracks:
+        t["status"] = status(t["local"])
+        t["cues"] = scanned.get(t["path"], {}).get("cues", 0)
+    return sorted(tracks, key=lambda t: (("ok", "cloud", "missing").index(t["status"]), t["cues"] == 0))
 
 
 def load_crates():
@@ -66,8 +73,9 @@ def load_crates():
 
 
 def library():
+    from dj_app import energy
     from dj_app.cues import VERSION
-    tracks, saved = load_tracks(), read_json(APP_CUES)
+    tracks, saved, level = load_tracks(), read_json(APP_CUES), energy.levels(energy.load())
     rows = []
     for t in tracks:
         cues = saved.get(t["path"])
@@ -76,7 +84,8 @@ def library():
         rows.append({
             "path": t["path"], "title": t["title"], "artist": t["artist"], "genre": t["genre"], "bpm": t["bpm"],
             "key": "%d%s" % t["camelot"] if t["camelot"] else None, "seconds": seconds(t["length"]),
-            "status": status(t["local"]), "analysis": cues})
+            "status": t["status"], "analysis": cues, "song": t["song"], "energy": level.get(t["path"]),
+            "cues": t["cues"], "file": t["name"]})
     return {"tracks": rows, "crates": load_crates()}
 
 
@@ -87,29 +96,38 @@ def pick(tracks, path):
     raise ValueError("That track is not in your Serato library.")
 
 
-def matches(seed, tracks, skip=()):
+def scan():
+    from dj_app import energy
+    from dj_app.serato_write import serato_running
+    if serato_running():  # reading many songs is heavy: never during a set
+        return {"read": 0}
+    return {"read": energy.scan([t["path"] for t in load_tracks() if t["status"] == "ok"])}
+
+
+def matches(seed, tracks, mode, played=()):
+    from dj_app import energy
     from dj_app.recommend import recommend
-    playable = [t for t in tracks if t["path"] not in skip and status(t["local"]) != "missing"]
-    return [{"path": t["path"], "score": total, "key_score": k, "bpm_score": b}
-            for total, k, b, t in recommend(seed, playable, 25)]
+    playable = [t for t in tracks if t["status"] != "missing"]
+    found = recommend(seed, playable, load_crates(), energy.levels(energy.load()), mode, played)
+    return [{"path": m["track"]["path"], "difficulty": m["difficulty"], "reasons": m["reasons"]} for m in found]
 
 
-def detail(path):
+def detail(path, mode="any"):
     from dj_app.serato_write import can_undo, read_cues
     tracks = load_tracks()
     track = pick(tracks, path)
     existing, error = [], None
-    if status(track["local"]) == "ok":
+    if track["status"] == "ok":
         try:
             existing = read_cues(track["local"])
         except Exception as e:  # damaged tag: still show matches, but don't offer to write
             error = f"Couldn’t read this song’s tags: {e}"
-    return {"matches": matches(track, tracks), "existing": existing, "tag_error": error, "can_undo": can_undo(path)}
+    return {"matches": matches(track, tracks, mode), "existing": existing, "tag_error": error, "can_undo": can_undo(path)}
 
 
 def analyze_track(path):
     track = pick(load_tracks(), path)
-    state = status(track["local"])
+    state = track["status"]
     if state == "cloud":
         raise ValueError("This track is only in iCloud. Download it in Finder first.")
     if state == "missing":
@@ -127,7 +145,7 @@ def analyze_track(path):
 def write_cues(path, cues):
     from dj_app.serato_write import write
     track = pick(load_tracks(), path)
-    if status(track["local"]) != "ok":
+    if track["status"] != "ok":
         raise ValueError("The song isn’t on this Mac, so cues can’t be added.")
     return write(track["local"], json.loads(cues))
 
@@ -142,19 +160,21 @@ def now():
     return now_playing()
 
 
-def live():
-    """Suggestions for the track started last, leaving out everything played this session or on a deck."""
+def live(mode="any"):
+    """Suggestions for the track started last, leaving out every version of what was played or is on a deck."""
+    from dj_app.songs import song_id
     from dj_app.camelot import parse_key
     state = now()
     current = next((d for d in state["decks"] if d["played"]), None)
     if current is None:
         return {"id": None, "matches": []}
     tracks = load_tracks()
-    seed = next((t for t in tracks if t["path"] == current["path"]), None) or {
-        "path": current["path"], "name": Path(current["path"]).name, "bpm": current["bpm"], "genre": "",
-        "camelot": parse_key(current["key"])}
-    skip = {*state["played"], *(d["path"] for d in state["decks"])}
-    return {"id": current["id"], "matches": matches(seed, tracks, skip)}
+    by_path = {t["path"]: t for t in tracks}
+    seed = by_path.get(current["path"]) or {
+        "path": current["path"], "bpm": current["bpm"], "camelot": parse_key(current["key"]),
+        "base": song_id(current["title"], current["artist"])[0]}
+    played = {by_path[p]["base"] for p in (*state["played"], *(d["path"] for d in state["decks"])) if p in by_path}
+    return {"id": current["id"], "matches": matches(seed, tracks, mode, played)}
 
 
 def copy_cues(path):
@@ -170,7 +190,7 @@ def copy_cues(path):
 def main():
     cmd, args = sys.argv[1], sys.argv[2:]
     try:
-        out = {"library": library, "detail": detail, "analyze": analyze_track, "now": now, "live": live,
+        out = {"library": library, "scan": scan, "detail": detail, "analyze": analyze_track, "now": now, "live": live,
                "write": write_cues, "undo": undo_cues, "copy": copy_cues}[cmd](*args)
     except Exception as e:
         sys.exit(str(e) or type(e).__name__)

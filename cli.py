@@ -12,6 +12,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from dj_app.recommend import load_tracks, find_seed, recommend  # noqa: E402
+from dj_app.songs import group_copies  # noqa: E402
+from bridge import load_crates  # noqa: E402
 from dj_app.cues import analyze, write_cues_to_copy  # noqa: E402
 
 HERE = Path(__file__).parent
@@ -49,8 +51,9 @@ def main():
     if args.cmd == "next":
         seed = pick(tracks, args.name)
         print(f"Seed: {seed['name']}  BPM {seed['bpm']}  key {seed['key']}")
-        for total, k, bp, t in recommend(seed, tracks, args.top):
-            print(f"{total:.3f}  key {k:.2f}  bpm {bp:.2f}  {t['bpm']:>6.1f} {str(t['key']):>5}  {t['name']}")
+        for m in recommend(seed, group_copies(tracks), load_crates(), top=args.top):
+            t = m["track"]
+            print(f"{t['bpm']:>6.1f} {str(t['key']):>5}  {t['name']}  ({m['difficulty']}: {', '.join(m['reasons'])})")
     elif args.cmd == "analyze":
         seed = pick(tracks, args.name)
         res = analyze(seed["local"])

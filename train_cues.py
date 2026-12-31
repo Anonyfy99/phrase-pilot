@@ -59,13 +59,12 @@ def fold(title):
 
 
 def main():
-    from bridge import status
-    from dj_app.recommend import load_tracks
+    from bridge import load_tracks
     with ProcessPoolExecutor(6) as ex:
         if CACHE.exists():
             data = pickle.loads(CACHE.read_bytes())
         else:
-            tracks = [t for t in load_tracks() if status(t["local"]) == "ok"]
+            tracks = [t for t in load_tracks() if t["status"] == "ok"]
             data = [d for d in ex.map(example, tracks, chunksize=8) if d]
             CACHE.write_bytes(pickle.dumps(data))
         model = {}

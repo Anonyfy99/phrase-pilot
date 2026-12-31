@@ -1,0 +1,58 @@
+"""Tell which files are the same song, so copies don't fill lists or get suggested twice."""
+import re
+import unicodedata
+from collections import defaultdict
+
+_NOT = r"(?!\w)"
+# words that make a bracketed part a different recording rather than a label
+_DIFFERENT = re.compile(r"\b(remix|rmx|refix|mashup|bootleg|blend|flip|cover|live|acoustic|instrumental|acapella|"
+                        r"sped|slowed|pt|part|version|mix|edit|transition)\b")
+_PLAIN = re.compile(r"\b(original|radio|extended|album|intro|outro|clean|dirty|main|single|explicit)\b")
+_FEAT = re.compile(r"\b(feat|ft|featuring|with)\b" + _NOT + r".*")
+
+
+def _fold(text):
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode() or text
+    return text.lower().replace("&", " and ")
+
+
+def _squash(text):
+    return re.sub(r"[^\w]", "", text)
+
+
+def song_id(title, artist):
+    """(base, label). `base` is shared by every version of one song; `label` is "clean", "dirty" or ""."""
+    title, artist = _fold(title), _fold(artist)
+    first = re.split(r"\s*(?:/|,|;| and | x | feat\b| ft\b)\s*", artist)[0]
+    if " - " in title:  # "Artist - Title" file names
+        left, right = title.split(" - ", 1)
+        if not first or _squash(first) in _squash(left):
+            first, title = first or re.split(r"/|,| and | x | feat\b| ft\b", left)[0], right
+    parts = re.findall(r"[(\[]([^)\]]*)[)\]]", title)
+    core = _FEAT.sub("", re.sub(r"[(\[][^)\]]*[)\]]?", " ", title))
+    extra = [_FEAT.sub("", p) for p in parts]
+    extra = sorted(_squash(p) for p in extra if _DIFFERENT.search(p) and not _PLAIN.search(p))
+    label = next((w for w in ("clean", "dirty") if re.search(rf"\b{w}\b", title)), "")
+    return "|".join([_squash(core) or _squash(title), _squash(first), *extra]), label
+
+
+def group_copies(tracks):
+    """Add t["base"] (all versions of a song) and t["song"] (interchangeable copies) to each track.
+
+    Copies whose tempo differs by over 3% (half and double time aside) are kept apart: they are other recordings.
+    """
+    tempos = defaultdict(list)
+    for t in tracks:
+        t["base"], label = song_id(t["title"], t["artist"])
+        key = f"{t['base']}#{label}"
+        if t["bpm"] > 0:
+            for i, bpm in enumerate(tempos[key]):
+                if min(abs(t["bpm"] * m / bpm - 1) for m in (1, 2, 0.5)) <= 0.03:
+                    break
+            else:
+                i = len(tempos[key])
+                tempos[key].append(t["bpm"])
+        else:
+            i = 0
+        t["song"] = f"{key}#{i}"
+    return tracks
