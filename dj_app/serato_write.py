@@ -369,6 +369,7 @@ def _undo(path):
             info.cues = [c for c in info.cues if (c.index, c.position, c.name) not in ours]
             return info
 
-        _edit(song, change)
+        if ours & {(c["pad"] - 1, c["ms"], c["name"]) for c in read_cues(song)}:  # else the file was replaced: nothing to take out
+            _edit(song, change)
     del log[path]
     _save_log(log)

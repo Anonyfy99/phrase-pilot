@@ -134,6 +134,14 @@ class Songs(Temp):
                 self.assertEqual((w._audio(self.song), w.read_cues(self.song), w.written()), (audio, [], {}))
                 w.write(str(self.song), CUE)
 
+    def test_undo_when_the_file_was_replaced(self):
+        w.write(str(self.song), CUE)
+        shutil.copy(songs(False, 2)[1], self.song)
+        tags = ID3(self.song, translate=False); tags.add(old_tag(1000)); tags.save(self.song, v2_version=tags.version[1])
+        before = self.song.read_bytes()
+        w.undo(str(self.song))
+        self.assertEqual((self.song.read_bytes(), w.written()), (before, {}))
+
     def test_locked_song(self):
         os.chflags(self.song, stat.UF_IMMUTABLE)
         self.addCleanup(lambda: os.chflags(self.song, 0))
