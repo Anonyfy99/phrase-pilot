@@ -31,10 +31,19 @@ def _measure(path):
     return [round(float(v), 4) for v in out] if np.isfinite(out).all() else None
 
 
+def length(path):
+    """Seconds, for songs Serato has no length for; 0 if unreadable."""
+    from mutagen.mp3 import MP3
+    try:
+        return round(MP3(path).info.length, 1)
+    except Exception:
+        return 0
+
+
 def _scan_one(path):
     from .serato_write import read_cues
     stat = os.stat(path)
-    entry = {"at": [stat.st_mtime_ns, stat.st_size], "sound": None, "cues": 0}
+    entry = {"at": [stat.st_mtime_ns, stat.st_size], "sound": None, "cues": 0, "seconds": length(path)}
     try:
         entry["cues"] = len(read_cues(path))
     except Exception:
@@ -62,15 +71,20 @@ def scan(paths):
         return p in done and done[p]["at"] == [s.st_mtime_ns, s.st_size]
 
     todo = [p for p in paths if not fresh(p)]
+    changed = set(todo)
+    lengths = [p for p in paths if p not in changed and "seconds" not in done[p]]
+    for p in lengths:  # measured before lengths were kept; reading one takes under a millisecond
+        done[p]["seconds"] = length(p)
     if todo:
         os.environ["OMP_NUM_THREADS"] = "1"
         with ProcessPoolExecutor(min(6, max(1, (os.cpu_count() or 2) - 2))) as pool:
             done.update(pool.map(_scan_one, todo, chunksize=4))
+    if todo or lengths:
         tmp = CACHE.with_name(f"scan-{os.getpid()}.tmp")
         CACHE.parent.mkdir(exist_ok=True)
         tmp.write_text(json.dumps(done))
         tmp.replace(CACHE)
-    return len(todo)
+    return len(todo) + len(lengths)
 
 
 def levels(done):

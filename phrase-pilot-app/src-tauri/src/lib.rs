@@ -48,9 +48,13 @@ async fn scan() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn detail(path: String, mode: String, skip: Vec<String>) -> Result<serde_json::Value, String> {
-    let skip = serde_json::to_string(&skip).map_err(|e| e.to_string())?;
-    bridge(vec!["detail".into(), path, mode, skip]).await
+async fn detail(path: String) -> Result<serde_json::Value, String> {
+    bridge(vec!["detail".into(), path]).await
+}
+
+#[tauri::command]
+async fn media(path: String) -> Result<serde_json::Value, String> {
+    bridge(vec!["media".into(), path]).await
 }
 
 #[tauri::command]
@@ -70,8 +74,8 @@ async fn now_playing() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
-async fn live_matches(mode: String) -> Result<serde_json::Value, String> {
-    bridge(vec!["live".into(), mode]).await
+async fn live_matches() -> Result<serde_json::Value, String> {
+    bridge(vec!["live".into()]).await
 }
 
 #[tauri::command]
@@ -123,8 +127,9 @@ async fn analyze(path: String) -> Result<serde_json::Value, String> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_window_state::Builder::default().build()) // reopens where it was left
         .invoke_handler(tauri::generate_handler![
-            library, scan, detail, analyze, write_cues, undo_cues, now_playing, live_matches,
+            library, scan, detail, media, analyze, write_cues, undo_cues, now_playing, live_matches,
             sets, save_set, delete_set, export_set,
             draft_set, has_key, save_key, remove_key
         ])

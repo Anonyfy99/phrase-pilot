@@ -1,10 +1,21 @@
 export type Cue = [name: string, ms: number];
 export type Analysis = { bpm: number; bar_ms: number; cues: Cue[] };
 export type Track = {
-  path: string; title: string; artist: string; genre: string; bpm: number; key: string | null;
-  seconds: number | null; status: "ok" | "cloud" | "missing"; analysis: Analysis | null;
+  path: string; title: string; artist: string; album: string; genre: string; year: string; bpm: number; key: string | null;
+  seconds: number | null; status: "ok" | "cloud" | "missing"; analysis: Analysis | null; added: number | null;
   song: string; base: string; energy: number | null; cues: number; file: string;
 };
+export type Library = { tracks: Track[]; crates: Record<string, string[]> };
+/** One possible next song. The list comes best first. */
+export type Match = { path: string; crates: string[] };
+export type HotCue = { pad: number; ms: number; name: string; color: string };
+export type Info = {
+  matches: Match[]; existing: HotCue[]; tag_error: string | null; can_undo: boolean; added: number[];
+};
+export type Deck = {
+  id: number; path: string; title: string; artist: string; bpm: number; key: string; deck: string; played: boolean;
+};
+export type LiveState = { running: boolean; decks: Deck[] };
 /** Title and artist are kept too, so a set still reads well if a song leaves the library. */
 export type SetItem = { path: string; title: string; artist: string; note: string };
 /** `seconds` is how long you usually play each song. */

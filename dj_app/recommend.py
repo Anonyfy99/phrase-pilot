@@ -47,11 +47,13 @@ def load_tracks(db_path=DEFAULT_DB):
         except ValueError:
             bpm = 0.0
         key = t.get_value(F.KEY, str) if F.KEY in t.fields else None
-        genre, title, artist, length = (
-            t.get_value(f, str) if f in t.fields else None for f in (F.GENRE, F.TITLE, F.ARTIST, F.LENGTH))
+        genre, title, artist, length, year, album = (t.get_value(f, str) if f in t.fields else None
+                                                     for f in (F.GENRE, F.TITLE, F.ARTIST, F.LENGTH, F.YEAR, F.ALBUM))
+        added = t.get_value(F.DATE_ADDED_U) if F.DATE_ADDED_U in t.fields else None
         rows.append({"path": path, "local": local_path(path), "name": Path(path).name, "bpm": bpm, "key": key,
                      "camelot": parse_key(key), "genre": genre or "",
-                     "title": title or Path(path).stem, "artist": artist or "", "length": length or ""})
+                     "title": title or Path(path).stem, "artist": artist or "", "length": length or "",
+                     "year": year or "", "album": album or "", "added": added or None})
     return rows
 
 
@@ -93,7 +95,7 @@ def recommend(seed, tracks, crates, energy=None, mode="any", played=(), top=25):
     """Rank what could follow `seed`: tempo first, then shared crates and folders, with key as a small bonus.
 
     Songs in `played` (bases) are left out. `tracks` need group_copies(); the first copy of each song is used.
-    Returns [{"track", "score", "difficulty", "reasons"}].
+    Returns [{"track", "score", "difficulty", "reasons", "crates"}], all of them when `top` is None.
     """
     energy, allowed = energy or {}, MODES[mode]
     where, size = places(tracks, crates)
@@ -129,6 +131,7 @@ def recommend(seed, tracks, crates, energy=None, mode="any", played=(), top=25):
         if change is not None:
             reasons.append("Same energy" if change == 0 else f"Energy {level} to {level + change}")
         out.append({"track": t, "score": round(score, 3), "reasons": reasons,
+                    "crates": [n for kind, n in shared if kind == "crate"],
                     "difficulty": "Tempo unknown" if gap is None else "Hard switch" if gap > 0.06
                     else "Easy blend" if gap <= 0.03 and key >= 0.85 else "Quick cut"})
     return out
