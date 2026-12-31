@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { compare, fits, NO_REC, percent, pitchText } from "../src/mix.ts";
 import type { Track } from "../src/types.ts";
@@ -43,4 +44,14 @@ test("suggestion filters", () => {
   assert.deepEqual([ok({}, { from: "shared" }), ok({}, { from: "shared" }, ["x"])], [false, true]);
   assert.deepEqual([ok({}, { from: "crate:TWERK" }), ok({}, { from: "crate:rnb" })], [true, false]);
   assert.deepEqual([ok({ genre: "House" }, { from: "genre:House" }), ok({ genre: "www.x.com" }, { from: "genre:www.x.com" })], [true, false]);
+});
+
+test("same key and tempo rules as the Python side", () => {
+  const rules = JSON.parse(readFileSync(new URL("./mixing-rules.json", import.meta.url), "utf8"));
+  for (const [a, b, fit] of rules.keys) assert.equal(compare(track({ key: a }), track({ key: b })).key.fit, fit, `${a} ${b}`);
+  for (const [a, b, times, gap, fit] of rules.tempos) {
+    const { tempo } = compare(track({ bpm: a }), track({ bpm: b }));
+    assert.deepEqual([tempo.times, tempo.fit], [times, fit], `${a} ${b}`);
+    assert.ok(Math.abs(Math.abs(tempo.delta!) - gap) < 0.0006, `${a} ${b}`);
+  }
 });

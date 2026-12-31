@@ -97,9 +97,16 @@ export function Divider({ label, width, onWidth, min, max, usual, side }: {
 
 export const level = (e: number) => (e >= 8 ? "high" : e >= 4 ? "mid" : "low");
 
+/** Appears after a few seconds of waiting: macOS holds files back until its permission question is answered. */
+export function Slow() {
+  const [on, setOn] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setOn(true), 6000); return () => clearTimeout(t); }, []);
+  return on ? <span role="status">This is taking a while. If macOS is asking whether Phrase Pilot may open a folder, choose Allow.</span> : null;
+}
+
 /** Energy as a number and a bar. A dash means it hasn't been measured. */
 export const Energy = ({ value }: { value: number | null }) => value
-  ? <span className={`energy ${level(value)}`} title={`Energy ${value} of 10, measured from the sound`}><b>{value}</b><i><u style={{ width: `${value * 10}%` }} /></i></span>
+  ? <span className={`energy ${level(value)}`} title={`Energy about ${value} of 10. An estimate of how dense it sounds, often too low for sparse songs`}><b>{value}</b><i><u style={{ width: `${value * 10}%` }} /></i></span>
   : <span className="none" title="Energy hasn’t been measured">–</span>;
 
 /** Where the energy starts and ends on a scale of 10, so a jump from 4 to 8 looks different from 4 to 5. */
@@ -108,7 +115,7 @@ export function EnergyShift({ from, to }: { from: number | null; to: number | nu
   const [a, b] = [Math.min(from, to), Math.max(from, to)];
   const way = to > from ? "up" : to < from ? "down" : "flat";
   return (
-    <span className={`shift ${way}`} title={`Energy ${from} to ${to}`}>
+    <span className={`shift ${way}`} title={`Energy about ${from} to ${to}, estimated from the sound`}>
       <i>{Array.from({ length: 10 }, (_, i) => <u key={i} className={i + 1 === from ? "from" : i + 1 >= a && i + 1 <= b ? "on" : ""} />)}</i>
       <b>{from === to ? `${to}` : `${from}→${to}`}</b>
     </span>

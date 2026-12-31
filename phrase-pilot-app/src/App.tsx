@@ -5,6 +5,7 @@ import { anyFilter, filterTracks, NO_FILTERS, oneCopyEach, searchText, type Filt
 import { NO_REC, type RecFilter } from "./mix";
 import Inspector from "./Inspector";
 import Live from "./Live";
+import Backups from "./Backups";
 import Palette, { type Command } from "./Palette";
 import SetView from "./SetView";
 import Sidebar, { type SmartCrate } from "./Sidebar";
@@ -12,7 +13,7 @@ import TrackTable, { sortTracks, type ColumnId, type Sort } from "./TrackTable";
 import { topGenres, type Desk } from "./Transitions";
 import { findSong, insert, newSet } from "./sets";
 import { usePlayer } from "./player";
-import { Divider, freeKey, Icon, MenuHost, openMenu, usePersist, type MenuItem } from "./ui";
+import { Divider, freeKey, Icon, MenuHost, openMenu, Slow, usePersist, type MenuItem } from "./ui";
 import type { AiState, Analysis, DjSet, Draft, Library, LiveState, SetItem, Track } from "./types";
 import "./App.css";
 
@@ -47,6 +48,8 @@ export default function App() {
   const [reveal, setReveal] = useState(0);
   const [reviewing, setReviewing] = useState(false);  // cues for a whole set: the song panel would show a second, separate plan
   const [palette, setPalette] = useState(false);
+  const [backups, setBackups] = useState(false);
+  const closeBackups = useCallback(() => setBackups(false), []);
   const [scanning, setScanning] = useState(false);
   const [size, setSize] = useState(innerWidth);
   const search = useRef<HTMLInputElement>(null);
@@ -272,8 +275,8 @@ export default function App() {
     return (
       <div className="splash" data-tauri-drag-region>
         {loadError
-          ? <><h1>Couldn’t read your Serato library</h1><p className="error">{loadError}</p><button className="action" onClick={load}>Try again</button></>
-          : <p>Reading your Serato library…</p>}
+          ? <><h1>Phrase Pilot can’t show your music yet</h1><p>{loadError}</p><button className="action" onClick={load}>Try again</button></>
+          : <><p>Reading your Serato library…</p><p><Slow /></p></>}
       </div>
     );
   }
@@ -290,6 +293,7 @@ export default function App() {
     ...(["dark", "light", "system"] as const).filter((t) => t !== theme).map((t) => ({ group: "Actions" as const, label: t === "system" ? "Theme: follow macOS" : `Theme: ${t}`, run: () => setTheme(t) })),
     { group: "Actions", label: allCopies ? "Show one copy of each song" : "Show every copy", run: () => setAllCopies(!allCopies) },
     { group: "Actions", label: "Read the library again", keys: "⌘R", run: load },
+    { group: "Actions", label: "Song backups…", run: () => setBackups(true) },
     { group: "Go to", label: "All songs", run: () => { goCrate(null); setFilters(NO_FILTERS); } },
     { group: "Go to", label: "Live in Serato", run: () => setView("live") },
     ...sets.map((s) => ({ group: "Go to" as const, label: `Set: ${s.name}`, run: () => { setSetId(s.id); setView("set"); } })),
@@ -304,7 +308,7 @@ export default function App() {
     <div className={`app ${navOpen ? "" : "no-nav"}`} style={{ "--nav": `${navWidth}px`, "--inspector": `${room}px` } as CSSProperties}>
       {navOpen && <>
         <Sidebar place={{ view, crate }} crates={crateNames} counts={counts} total={total} sets={sets} setId={setId} smart={smart} smartOn={smartOn}
-          live={live} readAt={readAt} reading={scanning ? "Checking for new songs…" : ""} problem={loadError || setsError}
+          live={live} readAt={readAt} reading={scanning ? "Checking for new songs…" : ""} problem={loadError || setsError || (lib.damaged?.length ? `Couldn’t read ${lib.damaged.length === 1 ? "the crate" : "these crates:"} ${lib.damaged.join(", ")}. The rest are fine.` : "")}
           onAll={() => { goCrate(null); setFilters(NO_FILTERS); }} onLive={() => setView("live")} onCrate={goCrate}
           onSet={(id) => { setSetId(id); setView("set"); }} onNewSet={() => startSet([])}
           onSmart={({ name: _, ...f }) => { goCrate(null); setFilters({ ...NO_FILTERS, ...f }); }} onSmartRemove={(name) => setSmart((l) => l.filter((x) => x.name !== name))}
@@ -359,7 +363,7 @@ export default function App() {
             onAdd={() => (marked.length ? addSongs(marked) : track && addToSet(track))} onMenu={songMenu} onPlay={(t) => t.status === "ok" && player.play(t.path)}
             compareTo={compareTo} sort={sort} onSort={setSort} columns={columns} onColumns={setColumns} height={height} onHeight={setHeight} reveal={reveal}
             playing={player.playing ? player.path : null} inSet={inSet}
-            empty={filtered ? <><p>No songs {crate ? `in ${crate} ` : ""}match your filters.</p><button onClick={() => setFilters(NO_FILTERS)}>Clear filters</button></> : <p>This crate is empty.</p>} />
+            empty={filtered ? <><p>No songs {crate ? `in ${crate} ` : ""}match your filters.</p><button onClick={() => setFilters(NO_FILTERS)}>Clear filters</button></> : <p>{lib.tracks.length ? "This crate is empty." : "Your Serato library has no MP3 songs yet. Add some in Serato, then read the library again with ⌘R."}</p>} />
           <footer className="status">
             {marks.size > 1 ? <><b>{marks.size.toLocaleString()} selected</b><button className="link" onClick={() => addSongs(marked)}>Add to {setName}</button>
               <button className="link" onClick={() => startSet(marked)}>New set</button><button className="link" onClick={() => setMarks(new Set())}>Clear selection</button></>
@@ -376,10 +380,12 @@ export default function App() {
           {track ? <Inspector key={track.path} track={track} desk={desk} copies={copies.get(track.song) ?? []} hideSet={view === "set"} theme={look}
               comparing={compared === track.path} onCompare={() => toggleCompare(track.path)} onMenu={songMenu} onSelect={setSelected} onAnalysis={saveAnalysis} />
             : <div className="blank"><p>Select a song to hear it, plan its cues and see what mixes after it.</p>
+              <p>To start a set, press ⌘N, or right-click a crate and choose “Make a set from this crate”.</p>
               <dl><dt>↑ ↓</dt><dd>Move through songs</dd><dt>Space</dt><dd>Play or pause</dd><dt>1 to 8</dt><dd>Play from a hot cue</dd><dt>↩</dt><dd>Add to the set</dd><dt>C</dt><dd>Compare the list with a song</dd><dt>⌘K</dt><dd>Find anything</dd></dl></div>}
         </aside>
       </>}
       <MenuHost />
+      {backups && <Backups onClose={closeBackups} />}
       {palette && <Palette commands={commands} tracks={[...copies.values()].map((l) => l[0])} onSong={goSong} onClose={() => setPalette(false)} />}
     </div>
   );

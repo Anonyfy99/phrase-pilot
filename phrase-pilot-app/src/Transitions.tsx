@@ -12,7 +12,7 @@ export type Desk = {
 };
 const WISHES: [EnergyWish, string, string][] = [
   ["any", "Any", "Any energy"], ["hold", "Hold", "Within one step of this song"], ["build", "Build", "One to three steps up"],
-  ["peak", "Peak", "Energy 9 or 10"], ["cool", "Cool", "Lower energy than this song"]];
+  ["peak", "Peak", "Estimated energy 9 or 10"], ["cool", "Cool", "Lower energy than this song"]];
 const PAGE = 30;
 const cueAt = (t: Track, name: string) => t.analysis?.cues.find((c) => c[0] === name)?.[1];
 
@@ -70,7 +70,7 @@ export default function Transitions({ seed, matches, desk, hideSet }: { seed: Tr
                 <dl>
                   <dt>Tempo</dt><dd>{pitchText(m, seed, t)}</dd>
                   <dt>Key</dt><dd>{seed.key ?? "?"} to {t.key ?? "?"}: {m.key.name.toLowerCase()}</dd>
-                  <dt>Energy</dt><dd>{m.energy === null ? "Not measured for both songs" : m.energy === 0 ? `Stays at ${t.energy}` : `${seed.energy} to ${t.energy}, ${Math.abs(m.energy)} ${m.energy > 0 ? "up" : "down"}`}</dd>
+                  <dt>Energy est.</dt><dd>{m.energy === null ? "Not measured for both songs" : m.energy === 0 ? `Stays at ${t.energy}` : `${seed.energy} to ${t.energy}, ${Math.abs(m.energy)} ${m.energy > 0 ? "up" : "down"}`}</dd>
                   <dt>Mix out</dt><dd>{out === undefined ? "No cue analysis for the current song" : `${clock(out / 1000)} in the current song (suggested)`}</dd>
                   <dt>Mix in</dt><dd>{start === undefined && intro === undefined ? (t.cues ? `${t.cues} hot cues saved, open it to see them` : "No cues for this song yet")
                     : [intro !== undefined && `from ${clock(intro / 1000)}`, start !== undefined && `main part at ${clock(start / 1000)}`].filter(Boolean).join(", ") + " (suggested)"}</dd>

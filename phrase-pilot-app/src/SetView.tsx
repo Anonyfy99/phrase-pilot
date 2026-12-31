@@ -206,7 +206,7 @@ function Curve({ items, tracks, times, selected, onSelect }: {
   const total = times.reduce((a, b) => a + b, 0) || 1;
   return (
     <div className="curve" role="group" aria-label="Energy and tempo through the set">
-      <span className="axis">Energy</span>
+      <span className="axis" title="Estimated from the sound">Energy est.</span>
       <div className="lane">
         {items.map((item, i) => {
           const t = tracks[i], e = t?.energy;

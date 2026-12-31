@@ -4,7 +4,7 @@
   bridge.py detail PATH      every song ranked as the next track, and existing hot cues
   bridge.py media PATH       waveform, bar lines and artwork
   bridge.py sets             saved sets
-  bridge.py save-set JSON    save one set
+  bridge.py save-set         save the set read from stdin
   bridge.py delete-set ID    move a set to sets/deleted
   bridge.py export-set ID    add a set to Serato as a new crate
   bridge.py draft-set        ask Claude for a set; reads {"prompt", "seconds", "items"} from stdin
@@ -22,6 +22,8 @@
   bridge.py analyze-many     cue suggestions for {"paths"} from stdin
   bridge.py write-many       `write` for {"songs": [{"path", "cues"}], "batch"} from stdin
   bridge.py undo-many        `undo` for {"paths"} from stdin
+  bridge.py backups          how much space the song backups take, and which are no longer needed
+  bridge.py tidy-backups     move the ones no longer needed to the Trash
   bridge.py copy PATH        write the suggested cues into a COPY in test_copies/ (never the real file)
 
 Only `write`, `undo`, `write-many` and `undo-many` change a song. Only `export-set` writes to Serato's library, and only a new crate file.
@@ -59,7 +61,12 @@ def seconds(text):
 
 
 def read_json(path):
-    return json.loads(path.read_text()) if path.exists() else {}
+    """A cache that can be made again, so a damaged one counts as empty."""
+    try:
+        found = json.loads(path.read_text())
+    except (FileNotFoundError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
 
 
 def load_tracks():
@@ -73,16 +80,22 @@ def load_tracks():
     return sorted(tracks, key=lambda t: (("ok", "cloud", "missing").index(t["status"]), t["cues"] == 0))
 
 
-def load_crates():
+def load_crates(unreadable=None):
+    """{name: paths}. The names of damaged crates are added to the `unreadable` list; the rest still load."""
     from serato_tools.crate import Crate
     from dj_app.recommend import DEFAULT_DB
     out = {}
     folder = Path(DEFAULT_DB).parent / "Subcrates"
     with tempfile.TemporaryDirectory() as d:
         for f in sorted(folder.glob("*.crate")):
-            crate = Crate(shutil.copy(f, d))
-            paths = [str(p) for p in crate.get_track_relpaths()]
-            out[f.stem.replace("%%", " / ")] = ["/" + p.lstrip("/") for p in paths]
+            name = f.stem.replace("%%", " / ")
+            try:
+                paths = [str(p) for p in Crate(shutil.copy(f, d)).get_track_relpaths()]
+            except Exception:
+                if unreadable is not None:
+                    unreadable.append(name)
+                continue
+            out[name] = ["/" + p.lstrip("/") for p in paths]
     return out
 
 
@@ -94,7 +107,7 @@ def library():
     rows = []
     for t in tracks:
         cues = saved.get(t["path"])
-        if cues and cues.get("v") != VERSION:  # from the old detector
+        if not isinstance(cues, dict) or cues.get("v") != VERSION:  # none, or from the old detector
             cues = None
         # download sites write 1970 when they don't know the year
         rows.append({
@@ -103,7 +116,8 @@ def library():
             "year": t["year"] if t["year"][:4].isdigit() and t["year"][:4] != "1970" else "", "album": t["album"], "added": t["added"],
             "status": t["status"], "analysis": cues, "song": t["song"], "base": t["base"], "energy": level.get(t["path"]),
             "cues": t["cues"], "file": t["name"]})
-    return {"tracks": rows, "crates": load_crates()}
+    damaged = []
+    return {"tracks": rows, "crates": load_crates(damaged), "damaged": damaged}
 
 
 def pick(tracks, path):
@@ -115,7 +129,8 @@ def pick(tracks, path):
 
 def scan():
     from dj_app import energy
-    from dj_app.serato_write import serato_running
+    from dj_app.serato_write import protect_log, serato_running
+    protect_log()
     if serato_running():  # reading many songs is heavy: never during a set
         return {"read": 0}
     return {"read": energy.scan([t["path"] for t in load_tracks() if t["status"] == "ok"])}
@@ -138,10 +153,14 @@ def detail(path):
     if track["status"] == "ok":
         try:
             existing = read_cues(track["local"])
-        except Exception as e:  # damaged tag: still show matches, but don't offer to write
-            error = f"Couldn’t read this song’s tags: {e}"
-    return {"matches": matches(track, tracks), "existing": existing, "tag_error": error, "can_undo": can_undo(path),
-            "added": added_pads(path)}
+        except Exception:  # damaged tag: still show matches, but don't offer to write
+            error = "This song’s tags can’t be read, so cues can’t be shown or added."
+    undoable, added = False, []
+    try:
+        undoable, added = can_undo(path), added_pads(path)
+    except ValueError as e:  # the undo list is damaged: everything but adding and undoing still works
+        error = error or str(e)
+    return {"matches": matches(track, tracks), "existing": existing, "tag_error": error, "can_undo": undoable, "added": added}
 
 
 def media(path):
@@ -149,7 +168,14 @@ def media(path):
     if status(path) != "ok":
         raise ValueError("The song isn’t on this Mac.")
     from dj_app.wave import media as read
-    return read(pick(load_tracks(), path)["local"])
+    local = pick(load_tracks(), path)["local"]
+    try:
+        return read(local)
+    except PermissionError:
+        raise ValueError("macOS isn’t letting Phrase Pilot open this file. Allow its folder in System Settings, under "
+                         "Privacy & Security, Files and Folders.") from None
+    except Exception:
+        raise ValueError("The audio can’t be read. The file may be damaged, or not really an MP3.") from None
 
 
 def analyze_track(path):
@@ -257,6 +283,16 @@ def undo_many():
     return _each([{"path": p} for p in json.load(sys.stdin)["paths"]], lambda _, local: undo(local))
 
 
+def backups():
+    from dj_app.serato_write import backup_use
+    return backup_use()
+
+
+def tidy_backups():
+    from dj_app.serato_write import tidy
+    return tidy()
+
+
 def undo_cues(path):
     from dj_app.serato_write import undo
     undo(pick(load_tracks(), path)["local"])
@@ -289,9 +325,9 @@ def sets():
     return load()
 
 
-def save_set(text):
+def save_set():
     from dj_app.sets import save
-    save(json.loads(text))
+    save(json.load(sys.stdin))
 
 
 def delete_set(set_id):
@@ -355,7 +391,8 @@ def main():
                "write": write_cues, "undo": undo_cues, "cue-state": cue_state, "analyze-many": analyze_many,
                "write-many": write_many, "undo-many": undo_many, "sets": sets,
                "save-set": save_set, "delete-set": delete_set, "export-set": export_set,
-               "draft-set": draft_set, "ai": ai_state, "check-key": check_key, "save-key": save_key, "remove-key": remove_key, "copy": copy_cues}[cmd](*args)
+               "draft-set": draft_set, "ai": ai_state, "check-key": check_key, "save-key": save_key, "remove-key": remove_key,
+               "backups": backups, "tidy-backups": tidy_backups, "copy": copy_cues}[cmd](*args)
     except Exception as e:
         sys.exit(str(e) or type(e).__name__)
     json.dump(out, sys.stdout)

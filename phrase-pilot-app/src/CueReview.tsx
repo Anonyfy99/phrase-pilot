@@ -1,9 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Waveform, { loadMedia, type Mark, type Media } from "./Waveform";
-import { CUE_COLORS, GUESSES, planSong, type Edits, type SongPlan } from "./cues";
+import { CUE_COLORS, planSong, trust, type Edits, type SongPlan } from "./cues";
 import { clock } from "./mix";
-import { freeKey, Icon } from "./ui";
+import { freeKey, Icon, Slow, usePersist } from "./ui";
 import type { Player } from "./player";
 import type { Analysis, CueState, DjSet, SetItem, Track } from "./types";
 
@@ -21,7 +21,9 @@ export default function CueReview({ set, byPath, player, theme, onAnalyses, onCl
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [edits, setEdits] = useState<Record<string, Edits>>({});
   const [picks, setPicks] = useState<Record<string, boolean>>({});
-  const [options, setOptions] = useState({ guesses: false, withCues: false });
+  const [picked, setOptions] = useState({ guesses: false, withCues: false });
+  const [mixOut, setMixOut] = usePersist("includeMixOut", false);
+  const options = useMemo(() => ({ ...picked, mixOut }), [picked, mixOut]);
   const [show, setShow] = useState<"new" | "all" | "cant">("new");
   const [open, setOpen] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ what: "Listening" | "Adding" | "Undoing"; done: number; of: number } | null>(null);
@@ -124,14 +126,15 @@ export default function CueReview({ set, byPath, player, theme, onAnalyses, onCl
           <span>{progress.what === "Listening" ? "Listening to the songs" : progress.what === "Adding" ? "Adding cues" : "Taking cues out"}, {progress.done} of {progress.of}. {progress.what === "Listening" && "Nothing is being changed."}</span>
           <i><u style={{ width: `${progress.done / progress.of * 100}%` }} /></i></div>
           : <p className="facts-line">
-            {!state ? <span>{error ? "" : "Reading the songs…"}</span> : <>
+            {!state ? <span>{error ? "" : <>Reading the songs… <Slow /></>}</span> : <>
               <span><b>{on.length}</b> of {count(items.length, "song")} ticked, <b>{cues}</b> new cue{cues !== 1 && "s"}</span>
               {cant > 0 && <button className="link warn" onClick={() => setShow("cant")}>{cant} can’t be done</button>}
               {waiting > 0 && <span>{waiting} not listened to yet <button className="link" onClick={listen}>Continue</button></span>}</>}
           </p>}
         <div className="review-options">
-          <label title="These are only the largest rise and fall in loudness"><input type="checkbox" checked={options.guesses} disabled={busy} onChange={(e) => { setAsking(null); setOptions({ ...options, guesses: e.target.checked }); }} />Include DROP and BREAKDOWN guesses</label>
-          <label title="Your own cues are never moved or removed. New ones go on free pads."><input type="checkbox" checked={options.withCues} disabled={busy || !have} onChange={(e) => { setAsking(null); setOptions({ ...options, withCues: e.target.checked }); if (e.target.checked) setShow("all"); }} />Include songs that already have cues{have > 0 && ` (${have})`}</label>
+          <label title="In tests this was exactly right on 4 songs in 10, and 16 bars or more off on 2 in 10. Check each one by ear."><input type="checkbox" checked={mixOut} disabled={busy} onChange={(e) => { setAsking(null); setMixOut(e.target.checked); }} />Include MIX OUT (often off)</label>
+          <label title="These are only the largest rise and fall in loudness"><input type="checkbox" checked={options.guesses} disabled={busy} onChange={(e) => { setAsking(null); setOptions({ ...picked, guesses: e.target.checked }); }} />Include DROP and BREAKDOWN guesses</label>
+          <label title="Your own cues are never moved or removed. New ones go on free pads."><input type="checkbox" checked={options.withCues} disabled={busy || !have} onChange={(e) => { setAsking(null); setOptions({ ...picked, withCues: e.target.checked }); if (e.target.checked) setShow("all"); }} />Include songs that already have cues{have > 0 && ` (${have})`}</label>
           <label className="show">Show <select value={show} onChange={(e) => setShow(e.target.value as typeof show)}>
             <option value="new">Songs without cues</option><option value="all">Every song</option><option value="cant">Songs that can’t be done</option></select></label>
         </div>
@@ -197,13 +200,13 @@ const Row = memo(function Row({ item, track, state, plan, open, busy, player, at
       </div>
       {open && <div className="review-more">
         {!playable ? null : media ? <Waveform path={path} media={media} marks={marks} window={null} player={player} onTheme={theme} />
-          : failed ? <p className="error">Couldn’t read the audio: {failed}</p> : <div className="wave loading" aria-label="Reading the audio" />}
+          : failed ? <p className="error">{failed}</p> : <div className="wave loading" aria-label="Reading the audio" />}
         {!!plan?.cues.length && !state?.added && <div className="suggested">
           {plan.cues.map((c) => (
             <div className="cue" key={c.name}>
               <input type="checkbox" aria-label={`Use ${c.name}`} checked={c.on} disabled={c.taken || busy} onChange={(e) => onEdit(path, c.name, { on: e.target.checked })} />
               <button className="name" disabled={!playable} onClick={() => play(c.ms)}><i style={{ background: CUE_COLORS[c.name] }} />{c.name}
-                <small>{c.taken ? "saved" : GUESSES.includes(c.name) ? "loudness guess" : "suggested"}</small></button>
+                <small>{c.taken ? "saved" : trust(c.name)}</small></button>
               <button className="nudge" disabled={c.taken || busy} aria-label={`Move ${c.name} back one bar`} title="Back one bar" onClick={() => nudge(c.name, c.ms, -1)}>−</button>
               <time>{clock(c.ms / 1000)}</time>
               <button className="nudge" disabled={c.taken || busy} aria-label={`Move ${c.name} forward one bar`} title="Forward one bar" onClick={() => nudge(c.name, c.ms, 1)}>+</button>

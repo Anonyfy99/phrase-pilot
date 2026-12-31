@@ -1,6 +1,6 @@
-"""How energetic each song sounds, from 1 (calmest tenth of the library) to 10.
+"""An estimate of how energetic each song sounds, from 1 (calmest tenth of the library) to 10.
 
-A simple mix of loudness, rhythmic activity and bass activity from four 12-second samples. Results are cached in
+It hears how dense a recording is, not how a crowd reacts, so sparse floor-fillers come out too low. A simple mix of loudness, rhythmic activity and bass activity from four 12-second samples. Results are cached in
 results/scan.json, so only new or changed files are read again.
 """
 import json
@@ -57,9 +57,10 @@ def _scan_one(path):
 
 def load():
     try:
-        return json.loads(CACHE.read_text())
+        found = json.loads(CACHE.read_text())
     except (FileNotFoundError, ValueError):
         return {}
+    return {p: e for p, e in found.items() if isinstance(e, dict) and "at" in e} if isinstance(found, dict) else {}
 
 
 def scan(paths):
@@ -88,8 +89,8 @@ def scan(paths):
 
 
 def levels(done):
-    """{path: 1..10} for every measured song."""
-    have = [(p, e["sound"]) for p, e in done.items() if e.get("sound")]
+    """{path: 1..10} for every measured song. Serato's own samples and demos have none, and don't shift the rest."""
+    have = [(p, e["sound"]) for p, e in done.items() if e.get("sound") and "/_Serato_/Imported/" not in p]
     if len(have) < 10:
         return {}
     import statistics

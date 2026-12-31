@@ -13,7 +13,7 @@ from pathlib import Path
 from .lock import locked
 
 BACKUPS = Path(__file__).resolve().parent.parent / "backups"
-LOG = BACKUPS / "log.json"  # song path -> its latest write
+LOG = BACKUPS / "log.json"  # song path -> its latest write. A second copy is kept beside it.
 PADS = 8
 COLORS = {"INTRO": "DARKGREEN", "START": "LIGHTBLUE", "DROP": "RED", "BREAKDOWN": "YELLOWORANGE", "MIX OUT": "PURPLE2"}
 CUES, OLD_CUES = "GEOB:Serato Markers2", "GEOB:Serato Markers_"
@@ -128,14 +128,67 @@ def add_cues(path, cues):
     return [{"pad": i + 1, "ms": ms, "name": n} for i, (n, ms) in added], digest
 
 
+def _read_log(path):
+    """The log at `path`, or None if it's missing or damaged."""
+    try:
+        log = json.loads(path.read_text())
+        return log if isinstance(log, dict) and all({"backup", "sha", "added"} <= set(e) for e in log.values()) else None
+    except (OSError, ValueError, TypeError):
+        return None
+
+
 def _log():
-    return json.loads(LOG.read_text()) if LOG.exists() else {}
+    copy = LOG.with_name("log-copy.json")
+    for f in (LOG, copy):
+        log = _read_log(f)
+        if log is not None:
+            return log
+    if LOG.exists() or copy.exists():
+        raise ValueError("The list of cues Phrase Pilot added is damaged, so nothing can be added or undone for now. "
+                         "Your songs and their backups are untouched, in the backups folder.")
+    return {}
 
 
 def _save_log(log):
-    tmp = LOG.with_suffix(".tmp")
-    tmp.write_text(json.dumps(log, indent=1))
-    tmp.replace(LOG)
+    """Both copies, one after the other, so one is always whole. A damaged log is set aside, never overwritten."""
+    for f in (LOG, LOG.with_name("log-copy.json")):
+        if f.exists() and _read_log(f) is None:
+            f.replace(f.with_name(f"{f.stem}-damaged-{time.strftime('%Y%m%d-%H%M%S')}.json"))
+        tmp = f.with_suffix(".tmp")
+        with tmp.open("w") as out:
+            json.dump(log, out, indent=1)
+            out.flush()
+            os.fsync(out.fileno())
+        tmp.replace(f)
+
+
+def protect_log():
+    """Make both copies whole again if one is missing or damaged."""
+    with locked(BACKUPS):
+        good = [_read_log(f) for f in (LOG, LOG.with_name("log-copy.json"))]
+        if good[0] != good[1] and any(g is not None for g in good):
+            _save_log(good[0] if good[0] is not None else good[1])
+
+
+def _spare():
+    """Backups no undo needs any more: those cues have been taken out again."""
+    needed = {Path(e["backup"]).resolve() for e in _log().values()}
+    return [f for f in BACKUPS.glob("*/*") if f.is_file() and f.suffix.lower() == ".mp3" and f.resolve() not in needed]
+
+
+def backup_use():
+    sizes = [f.stat().st_size for f in BACKUPS.glob("*/*") if f.is_file()]
+    spare = _spare()
+    return {"files": len(sizes), "bytes": sum(sizes), "spare": len(spare), "spare_bytes": sum(f.stat().st_size for f in spare)}
+
+
+def tidy():
+    """Move the spare backups to the Trash."""
+    with locked(BACKUPS):
+        spare = _spare()
+        if spare and subprocess.run(["/usr/bin/trash", *map(str, spare)], capture_output=True).returncode:
+            raise RuntimeError("macOS couldn’t move the old backups to the Trash. Check what is left in the backups folder.")
+    return backup_use()
 
 
 def _check_closed():

@@ -33,7 +33,7 @@ export function compare(a: Song, b: Song): Mix {
   }
   const times = ([1, 2, 0.5] as const).reduce((x, y) =>
     (Math.abs(b.bpm * y / a.bpm - 1) < Math.abs(b.bpm * x / a.bpm - 1) ? y : x), 1 as 1 | 2 | 0.5);
-  const delta = b.bpm * times / a.bpm - 1, gap = Math.abs(delta);
+  const delta = b.bpm * times / a.bpm - 1, gap = Number(Math.abs(delta).toFixed(6));  // 100 to 103 is 3%, not a hair over
   const [technique, how] =
     gap > 0.06 ? ["Cut", "Too far apart to beatmatch comfortably. Cut on the 1, or echo out and start the next song clean."]
     : gap > 0.03 ? ["Quick mix", "Match the tempo, then change over within 4 to 8 bars."]

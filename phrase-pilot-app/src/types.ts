@@ -5,7 +5,8 @@ export type Track = {
   seconds: number | null; status: "ok" | "cloud" | "missing"; analysis: Analysis | null; added: number | null;
   song: string; base: string; energy: number | null; cues: number; file: string;
 };
-export type Library = { tracks: Track[]; crates: Record<string, string[]> };
+/** `damaged`: crates that couldn’t be read, by name. */
+export type Library = { tracks: Track[]; crates: Record<string, string[]>; damaged: string[] };
 /** One possible next song. The list comes best first. */
 export type Match = { path: string; crates: string[] };
 export type HotCue = { pad: number; ms: number; name: string; color: string };

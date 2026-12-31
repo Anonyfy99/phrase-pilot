@@ -15,7 +15,9 @@ Each line is: number|title|artist|BPM|key|energy|length|genre|crates. An empty f
 letter all mix well.
 - Tempo: a change of up to 3% is easy to blend and up to 6% is a quick cut. More than that is a hard switch. Half and \
 double time count as the same tempo, so 70 into 140 works.
-- Energy runs from 1 (calmest tenth of this library) to 10. It is measured from the sound, so treat it as a guide.
+- Energy runs from 1 (calmest tenth of this library) to 10. It is a rough estimate \
+of how dense the recording sounds and is often far too low for sparse songs that fill floors. Where you know how a song \
+goes down with a crowd, trust that instead.
 - Crates are the DJ's own groupings, given as letters explained above the list. Songs sharing a crate usually belong \
 together, and crate names often say what they are for.
 - Genre tags are often missing. Use what you know about the artists and songs.
