@@ -1,16 +1,18 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import AskClaude from "./AskClaude";
 import { change, duration, move, playTimes } from "./sets";
-import type { DjSet, SetItem, Track } from "./types";
+import type { DjSet, Draft, SetItem, Track } from "./types";
 
 const PLAY_TIMES = [45, 60, 75, 90, 120, 150, 180, 240];
 const clock = (s: number) => `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}`;
 
 /** One set: its running order, how each song leads to the next, and export to Serato. */
-export default function SetView({ set, byPath, selected, onSelect, onChange, onUndo, onDelete, flush }: {
+export default function SetView({ set, byPath, selected, onSelect, onChange, onUndo, onDelete, flush, draft, onAsk, hasKey, onKey }: {
   set: DjSet; byPath: Map<string, Track>; selected: string | null; onSelect: (path: string) => void;
   onChange: (patch: Partial<DjSet>) => void; onUndo: (() => void) | null; onDelete: () => void;
   flush: () => Promise<void>;
+  draft?: Draft; onAsk: (prompt: string) => Promise<true | undefined>; hasKey: boolean; onKey: (has: boolean) => void;
 }) {
   const [asking, setAsking] = useState<"export" | "delete" | null>(null);
   const [busy, setBusy] = useState(false);
@@ -88,6 +90,7 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
           {hard > 0 && <span>{hard} hard switch{hard > 1 && "es"}</span>}
           {away > 0 && <span className="error">{away} not on this Mac</span>}
         </p>
+        <AskClaude draft={draft} onAsk={onAsk} hasKey={hasKey} onKey={onKey} empty={!items.length} />
         <div className="actions">
           <button className="action" disabled={busy || !items.length} onClick={() => setAsking("export")}>
             {busy ? "Exporting…" : "Export to Serato"}</button>
@@ -118,7 +121,7 @@ export default function SetView({ set, byPath, selected, onSelect, onChange, onU
       </div>
 
       <div className="list set-list" ref={box} tabIndex={0} aria-label={`Songs in ${set.name}`}>
-        {!items.length && <div className="empty">This set is empty. Open a crate, pick a song and press Enter to add it.</div>}
+        {!items.length && <div className="empty">This set is empty. Ask Claude for a first version, or open a crate, pick a song and press Enter to add it.</div>}
         {items.map((item, i) => {
           const t = tracks[i], step = steps[i];
           const start = times.slice(0, i).reduce((a, b) => a + b, 0);

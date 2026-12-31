@@ -3,5 +3,6 @@ mutagen
 numpy
 scipy
 soundfile
+anthropic==1.17.0
 # only for train_cues.py:
 scikit-learn

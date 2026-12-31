@@ -5,7 +5,8 @@ import re
 import time
 from pathlib import Path
 
-FOLDER = Path(__file__).resolve().parent.parent / "sets"
+FOLDER = Path(os.environ.get("PHRASE_PILOT_TEST_SETS")  # for testing on copies
+              or Path(__file__).resolve().parent.parent / "sets")
 
 
 def _file(set_id):
