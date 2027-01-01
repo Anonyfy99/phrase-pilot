@@ -2,7 +2,7 @@
 # To update one, change its line, install into a fresh Python 3.12 environment and copy what `pip freeze` says.
 
 # used directly
-anthropic==1.17.0
+anthropic==2.25.0
 mutagen==1.48.1
 numpy==2.6.0
 scipy==1.18.1
