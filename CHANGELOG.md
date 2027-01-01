@@ -2,7 +2,7 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Until 1.0, anything may change between versions.
 
-## 0.1.0 (beta)
+## 0.1.0 (beta), 1 January 2027
 
 The first public version, for Macs with Apple Silicon and macOS 14 or later.
 
